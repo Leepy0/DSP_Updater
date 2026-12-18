@@ -36,7 +36,7 @@ public sealed class UpdateException(string message, string fix, Exception? inner
 /// </summary>
 public static class Updater
 {
-    public const string Repo = "Leepy0/DspUpdater";
+    public const string Repo = "Leepy0/DSP_Updater";
     public const string AssetName = "DspUpdater.exe";
     private const string ManifestName = "DspUpdater.json";
     public static string ReleasesPage => $"https://github.com/{Repo}/releases";

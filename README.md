@@ -5,7 +5,7 @@ SDFlash 직렬(19200 bps, 약 5분)을 대체합니다.
 
 ## 받기
 
-최신 버전: **[DspUpdater.exe](https://github.com/Leepy0/DspUpdater/releases/latest/download/DspUpdater.exe)** (Windows x64, 설치 없이 실행)
+최신 버전: **[DspUpdater.exe](https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe)** (Windows x64, 설치 없이 실행)
 
 프로그램은 시작할 때 새 버전을 확인하고, 받아 두면 닫을 때 바뀝니다. 정보(ⓘ) 창에서 직접 확인 · 되돌리기를 할 수 있습니다.
 
