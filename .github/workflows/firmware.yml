@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
   push:
     paths: [ "firmware/**", ".github/workflows/firmware.yml" ]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,9 +42,22 @@ jobs:
           grep -E "s1cfg|kcfg|_s1_entry|_c_int00|\.text|Flash28_API|\.ebss|dspu_buf|\.stack" firmware/build/*.map | head -40
           od -A d -t x1 firmware/bin/stage1.bin | head -3
           ls -la firmware/bin
+      - name: Check boot tables
+        run: python3 firmware/tools/check_boot.py firmware/bin/stage1.bin firmware/bin/kernel.bin
       - uses: actions/upload-artifact@v4
         with:
           name: loaders
           path: |
             firmware/bin/*.bin
             firmware/build/*.map
+      # main에서 빌드 결과가 바뀌었으면 firmware/bin에 커밋 (다음 exe 빌드에 포함됨)
+      - name: Commit loaders
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cp firmware/build/stage1.map firmware/build/kernel.map firmware/bin/
+          git add -f firmware/bin
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git commit -m "로더 · 커널 빌드 결과 (TI CGT $(basename $CGT), ${GITHUB_SHA::7})"
+          git push

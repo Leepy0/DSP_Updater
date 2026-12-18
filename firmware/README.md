@@ -10,7 +10,17 @@
 
 > 이 코드는 아직 실제 장비와 TI 컴파일러로 빌드 · 시험하지 않았습니다. PC 쪽 절차는 가상 장치 테스트(tests/)로 검증했습니다.
 
-## 준비물
+## 자동 빌드 (권장)
+
+`firmware/` 아래를 바꿔 main에 올리면 GitHub Actions(`.github/workflows/firmware.yml`)가 TI 도구를 ti.com에서 받아 빌드하고,
+결과 `stage1.bin` · `kernel.bin`(과 맵 파일)을 `firmware/bin`에 커밋합니다. 다음 exe 빌드부터 그 로더가 들어갑니다.
+
+- 컴파일러: TI C2000 CGT 22.6.1.LTS (Linux), COFF ABI(`--abi=coffabi`, Flash API가 COFF 라이브러리라서)
+- 헤더: SPRC191 (DSP280x v1.70), Flash API: SPRC193 (Flash2808 API V3.02), 설치 프로그램은 innoextract로 풂
+- 같은 절차: `firmware/build.sh` (환경 변수 `CGT`, `HDR`, `FAPI`)
+- 확인: `firmware/tools/check_boot.py`가 진입점 · 블록 · 설정 블록 매직(0xB800 'S1', 0x8000 'K1')을 검사
+
+## 직접 빌드할 때 준비물
 
 - CCS + C2000 코드 생성 도구 (COFF 출력, 대형 메모리 모델 `-ml`)
 - C2000Ware의 DSP280x 헤더: `DSP280x_Device.h`, `DSP280x_GlobalVariableDefs.c`, `DSP280x_Headers_nonBIOS.cmd`
