@@ -7,13 +7,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Find TI download links
+      - name: Download TI packages
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
           mkdir -p $RUNNER_TEMP/ti && cd $RUNNER_TEMP/ti
-          for u in https://www.ti.com/tool/download/SPRC193 https://www.ti.com/tool/download/SPRC191 https://www.ti.com/tool/download/C2000-CGT/22.6.1.LTS; do
-            echo "== $u"
-            curl -sSL -A "$UA" "$u" -o page.html
-            grep -oE 'https?://[^"<> ]+\.(zip|exe|bin|tar\.gz)[^"<> ]*' page.html | sort -u | head -40
-            grep -oE '"[^"]*(dr-download|software-dl)[^"]*"' page.html | sort -u | head -40
-          done
+          get() { curl -sSL -A "$UA" -o "$2" -w "$2 %{http_code} %{content_type} %{size_download}\n" "$1"; file "$2"; }
+          get https://dr-download.ti.com/software-development/support-software/MD-4f8PA2s2FR/01.00.00.00/sprc193.zip sprc193.zip
+          get https://dr-download.ti.com/software-development/support-software/MD-9VXHlSrmVA/01.00.00.00/sprc191.zip sprc191.zip
+          get https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-xqxJ05PLfM/22.6.1.LTS/ti_cgt_c2000_22.6.1.LTS_linux-x64_installer.bin cgt.bin
+          sudo apt-get install -y -qq p7zip-full >/dev/null
+          for z in sprc193.zip sprc191.zip; do echo "== $z"; unzip -l $z | head -50 || true; done
+          mkdir x193 x191 && unzip -q sprc193.zip -d x193 && unzip -q sprc191.zip -d x191 || true
+          for f in $(find x193 x191 -iname '*.exe' -o -iname '*.msi'); do echo "== $f"; 7z l "$f" | tail -60 || true; done
+          find x193 x191 -type f | head -80
