@@ -31,6 +31,8 @@ public partial class MainWindow
     private DateTime? _updCheckedAt;
     private bool _restartAfterClose;
     private Action? _aboutRefresh;
+    private TextBlock? _aboutStatus;
+    private object? _aboutKey;
 
     private bool AutoCheck => _settings.GetBool(AutoCheckKey, true);
 
@@ -117,6 +119,14 @@ public partial class MainWindow
         };
         UpdateChip.Visibility = text != null ? Visibility.Visible : Visibility.Collapsed;
         UpdateChipText.Text = text ?? "";
+        // 정보 창: 상태가 바뀔 때만 다시 만들고, 받는 중 진행률은 글자만 바꿈 (버튼 클릭이 사라지지 않게)
+        var key = (_updState, _updChecking, _updError, _updCheckedAt, _updRelease?.Version, _updPending?.Version);
+        if (_aboutStatus != null && key.Equals(_aboutKey))
+        {
+            _aboutStatus.Text = AboutStatusText();
+            return;
+        }
+        _aboutKey = key;
         _aboutRefresh?.Invoke();
     }
 
@@ -244,15 +254,8 @@ public partial class MainWindow
             root.Children.Add(Caption(loaderText, 0, 16));
 
             root.Children.Add(new TextBlock { Text = "프로그램 업데이트", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
-            string status = _updChecking ? "확인 중…"
-                : _updState == UpdState.Downloading ? $"받는 중 {_updProgress:0}%"
-                : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전을 받아 두었습니다. 프로그램을 닫을 때 바뀝니다."
-                : _updState == UpdState.Available && _updRelease != null ? $"새 버전 {_updRelease.Version.ToString(3)}이 있습니다."
-                : _updError != null ? $"확인 실패: {_updError}"
-                : _updCheckedAt != null ? $"최신 버전입니다 ({_updCheckedAt:HH:mm} 확인)."
-                : !Updater.CanSelfUpdate ? "로컬 빌드는 자동 업데이트를 하지 않습니다."
-                : "아직 확인하지 않았습니다.";
-            root.Children.Add(new TextBlock { Text = status, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+            _aboutStatus = new TextBlock { Text = AboutStatusText(), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+            root.Children.Add(_aboutStatus);
 
             if (_updState == UpdState.Available && _updRelease != null && !string.IsNullOrWhiteSpace(_updRelease.Notes))
                 root.Children.Add(new TextBox
@@ -334,9 +337,24 @@ public partial class MainWindow
 
         Rebuild();
         _aboutRefresh = Rebuild;
-        w.Closed += (_, _) => _aboutRefresh = null;
+        _aboutKey = (_updState, _updChecking, _updError, _updCheckedAt, _updRelease?.Version, _updPending?.Version);
+        w.Closed += (_, _) =>
+        {
+            _aboutRefresh = null;
+            _aboutStatus = null;
+        };
         w.ShowDialog();
     }
+
+    private string AboutStatusText() =>
+        _updChecking ? "확인 중…"
+        : _updState == UpdState.Downloading ? $"받는 중 {_updProgress:0}%"
+        : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전을 받아 두었습니다. 프로그램을 닫을 때 바뀝니다."
+        : _updState == UpdState.Available && _updRelease != null ? $"새 버전 {_updRelease.Version.ToString(3)}이 있습니다."
+        : _updError != null ? $"확인 실패: {_updError}"
+        : _updCheckedAt != null ? $"최신 버전입니다 ({_updCheckedAt:HH:mm} 확인)."
+        : !Updater.CanSelfUpdate ? "로컬 빌드는 자동 업데이트를 하지 않습니다."
+        : "아직 확인하지 않았습니다.";
 
     private static TextBlock Caption(string text, double top, double bottom)
     {
@@ -347,7 +365,7 @@ public partial class MainWindow
 
     private static Button Btn(string text, Action onClick, bool primary = false)
     {
-        var b = new Button { Content = text, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 8) };
+        var b = new Button { Content = text, MinHeight = 40, Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 8, 8) };
         if (primary) b.SetResourceReference(StyleProperty, "AccentButtonStyle");
         b.Click += (_, _) => onClick();
         return b;

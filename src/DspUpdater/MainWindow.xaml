@@ -1,9 +1,10 @@
 <Window x:Class="DspUpdater.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DSP Updater" Width="1040" Height="720" MinWidth="880" MinHeight="600"
+        Title="DSP Updater" Width="1040" Height="720" MinWidth="880" MinHeight="480"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
-        AllowDrop="True" PreviewDragEnter="OnDragOver" PreviewDragOver="OnDragOver" PreviewDragLeave="OnDragLeave" PreviewDrop="OnDrop"
+        UseLayoutRounding="True"
+        AllowDrop="True" PreviewDragEnter="OnDragEnter" PreviewDragOver="OnDragOver" PreviewDragLeave="OnDragLeave" PreviewDrop="OnDrop"
         WindowStartupLocation="CenterScreen">
 
     <Window.InputBindings>
@@ -13,7 +14,7 @@
         <KeyBinding Key="L" Modifiers="Control" Command="{x:Static ApplicationCommands.Find}" />
     </Window.InputBindings>
     <Window.CommandBindings>
-        <CommandBinding Command="{x:Static ApplicationCommands.Open}" Executed="OnOpenFile" />
+        <CommandBinding Command="{x:Static ApplicationCommands.Open}" Executed="OnOpenFile" CanExecute="OnCanEditWhenIdle" />
         <CommandBinding Command="{x:Static NavigationCommands.Refresh}" Executed="OnStartKey" />
         <CommandBinding Command="{x:Static ApplicationCommands.Stop}" Executed="OnCancelKey" />
         <CommandBinding Command="{x:Static ApplicationCommands.Find}" Executed="OnShowLog" />
@@ -48,11 +49,19 @@
                     <MenuItem x:Name="Baud230" Header="230,400 bps" IsCheckable="True" Click="OnBaudMenu" Tag="230400" />
                     <MenuItem x:Name="Baud460" Header="460,800 bps · 트랜시버 1 Mbps급" IsCheckable="True" Click="OnBaudMenu" Tag="460800" />
                     <Separator />
-                    <MenuItem Header="고급 설정…" Click="OnAdvanced" />
+                    <MenuItem x:Name="AutoNextMenu" Header="완료 후 다음 장치 자동 대기" IsCheckable="True" Click="OnAutoNextMenu" />
+                    <MenuItem Header="화면 테마">
+                        <MenuItem x:Name="ThemeSystem" Header="시스템 설정 따름" IsCheckable="True" Click="OnThemeMenu" Tag="System" />
+                        <MenuItem x:Name="ThemeLight" Header="밝게" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />
+                        <MenuItem x:Name="ThemeDark" Header="어둡게" IsCheckable="True" Click="OnThemeMenu" Tag="Dark" />
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem x:Name="AdvancedMenu" Header="고급 설정…" Click="OnAdvanced" />
                 </MenuItem>
                 <MenuItem Header="도구(_T)">
                     <MenuItem Header="기록 전체 보기" InputGestureText="Ctrl+L" Command="{x:Static ApplicationCommands.Find}" />
                     <MenuItem Header="기록 복사" Click="OnCopyLog" />
+                    <MenuItem Header="기록 폴더 열기" Click="OnOpenLogFolder" />
                     <Separator />
                     <MenuItem Header="로더 폴더 열기" Click="OnOpenLoaderFolder" />
                 </MenuItem>
@@ -60,9 +69,8 @@
                     <MenuItem Header="프로그램 업데이트 · 정보" InputGestureText="F1" Click="OnAbout" />
                 </MenuItem>
             </Menu>
-            <Button x:Name="UpdateChip" Grid.Column="2" Visibility="Collapsed" Click="OnUpdateChip" Margin="8,6,12,6" Padding="12,2"
-                    AutomationProperties.Name="프로그램 업데이트">
-                <TextBlock x:Name="UpdateChipText" FontSize="12" />
+            <Button x:Name="UpdateChip" Grid.Column="2" Visibility="Collapsed" Click="OnUpdateChip" Margin="8,4,12,4" Padding="12,4">
+                <TextBlock x:Name="UpdateChipText" Style="{StaticResource Caption}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             </Button>
         </Grid>
 
@@ -72,98 +80,116 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- 왼쪽: 펌웨어 · 최근 파일 · 포트 -->
-            <DockPanel Grid.Column="0" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Margin="0,0,1,0" LastChildFill="True">
-                <StackPanel DockPanel.Dock="Top" Margin="20,20,20,16">
-                    <TextBlock Text="펌웨어" Style="{StaticResource Caption}" Margin="0,0,0,8" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock x:Name="FileName" Text="파일을 선택하세요" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="FilePath" Style="{StaticResource Caption}" Margin="0,4,0,0"
-                                       Text="부트 테이블(.bin, .txt) 또는 Intel HEX. 창 아무 곳에나 끌어다 놓아도 됩니다." />
-                        </StackPanel>
-                        <Button x:Name="OpenButton" Grid.Column="1" Content="바꾸기…" Padding="12,6" Margin="8,0,0,0" VerticalAlignment="Top"
-                                Command="{x:Static ApplicationCommands.Open}" ToolTip="펌웨어 파일 선택 (Ctrl+O)" />
-                    </Grid>
-                    <Grid x:Name="FileContent" Visibility="Collapsed" Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="64" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition /><RowDefinition /><RowDefinition />
-                        </Grid.RowDefinitions>
-                        <TextBlock Text="크기" Style="{StaticResource Caption}" />
-                        <TextBlock x:Name="FileSize" Grid.Column="1" FontSize="12" />
-                        <TextBlock Grid.Row="1" Text="CRC32" Style="{StaticResource Caption}" />
-                        <TextBlock x:Name="FileCrc" Grid.Row="1" Grid.Column="1" Style="{StaticResource Mono}" />
-                        <TextBlock Grid.Row="2" Text="검사" Style="{StaticResource Caption}" />
-                        <ItemsControl x:Name="FileIssues" Grid.Row="2" Grid.Column="1">
+            <!-- 왼쪽: 펌웨어 · 최근 파일 · 포트 (작은 화면에서는 스크롤) -->
+            <ScrollViewer x:Name="LeftPane" Grid.Column="0" Margin="0,0,1,0" VerticalScrollBarVisibility="Auto"
+                          Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Focusable="False">
+                <StackPanel>
+                    <StackPanel Margin="24,20,24,16">
+                        <TextBlock Text="펌웨어 (.out)" Style="{StaticResource Caption}" Margin="0,0,0,8" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock x:Name="FileName" Text="파일을 선택하세요" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="FilePath" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <Button x:Name="OpenButton" Grid.Column="1" Content="열기…" MinHeight="40" Padding="16,8" Margin="8,0,0,0" VerticalAlignment="Top"
+                                    Command="{x:Static ApplicationCommands.Open}" ToolTip="펌웨어 .out 파일 선택 (Ctrl+O)" />
+                        </Grid>
+                        <Grid x:Name="FileContent" Visibility="Collapsed" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="64" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition /><RowDefinition /><RowDefinition />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="크기" Style="{StaticResource Caption}" />
+                            <TextBlock x:Name="FileSize" Grid.Column="1" Style="{StaticResource Caption}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Grid.Row="1" Text="CRC32" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="FileCrc" Grid.Row="1" Grid.Column="1" Style="{StaticResource Mono}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="2" Text="검사" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                            <ItemsControl x:Name="FileIssues" Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="20" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Icon}" VerticalAlignment="Top" Margin="0,2,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="Warn">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Caption}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                    <StackPanel Margin="24,12,24,12">
+                        <TextBlock Text="최근 파일" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                        <ItemsControl x:Name="RecentList" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Margin="0,0,0,2">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="16" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="12" FontWeight="SemiBold" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
-                                    </Grid>
+                                    <Button Click="OnRecentClick" Tag="{Binding Path}" HorizontalContentAlignment="Stretch" MinHeight="40" Padding="8,0"
+                                            Margin="-8,0" Background="Transparent" BorderThickness="0" ToolTip="{Binding Path}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding When}" Style="{StaticResource Caption}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </Grid>
-                </StackPanel>
+                        <TextBlock x:Name="RecentEmpty" Text="아직 없습니다." Style="{StaticResource Caption}" />
+                    </StackPanel>
 
-                <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
-                <StackPanel DockPanel.Dock="Top" Margin="20,12,20,12">
-                    <TextBlock Text="최근 파일" Style="{StaticResource Caption}" Margin="0,0,0,4" />
-                    <ItemsControl x:Name="RecentList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Click="OnRecentClick" Tag="{Binding Path}" HorizontalContentAlignment="Stretch" Padding="0,6"
-                                        Background="Transparent" BorderThickness="0" ToolTip="{Binding Path}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding When}" Style="{StaticResource Caption}" Margin="8,0,0,0" />
-                                    </Grid>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock x:Name="RecentEmpty" Text="아직 없습니다." Style="{StaticResource Caption}" />
+                    <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                    <StackPanel x:Name="ConnectionPanel" Margin="24,16,24,16">
+                        <TextBlock Text="COM 포트" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="PortBox" MinHeight="40" SelectionChanged="OnPortChanged" DisplayMemberPath="Display" />
+                            <Button Grid.Column="1" Width="40" MinHeight="40" Margin="8,0,0,0" Click="OnRefreshPorts"
+                                    ToolTip="포트 다시 찾기 (USB를 꽂거나 빼면 자동으로 찾습니다)">
+                                <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="BaudHint" Style="{StaticResource Caption}" Margin="0,8,0,0" />
+                    </StackPanel>
                 </StackPanel>
-
-                <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
-                <StackPanel x:Name="ConnectionPanel" Margin="20,16,20,16">
-                    <TextBlock Text="COM 포트" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ComboBox x:Name="PortBox" MinHeight="40" SelectionChanged="OnOptionChanged" AutomationProperties.Name="COM 포트" />
-                        <Button Grid.Column="1" Content="↻" Width="40" Margin="8,0,0,0" Click="OnRefreshPorts" ToolTip="포트 다시 찾기"
-                                AutomationProperties.Name="포트 다시 찾기" />
-                    </Grid>
-                    <TextBlock x:Name="BaudHint" Style="{StaticResource Caption}" Margin="0,8,0,0" />
-                </StackPanel>
-            </DockPanel>
+            </ScrollViewer>
 
             <!-- 오른쪽: 상태 · 단계 · 기록 · 시작 -->
             <Grid Grid.Column="1" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="1" />
-                    <RowDefinition Height="*" />
+                    <RowDefinition Height="*" MinHeight="64" />
                     <RowDefinition Height="1" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -174,14 +200,14 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="StateIcon" FontSize="28" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="StateIcon" Style="{StaticResource Icon}" FontSize="28" Margin="0,4,12,0" VerticalAlignment="Top" />
                         <StackPanel Grid.Column="1">
                             <TextBlock x:Name="StateText" Style="{StaticResource Display}" />
-                            <TextBlock x:Name="StateDetail" Style="{StaticResource Body}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,0" />
+                            <TextBlock x:Name="StateDetail" Style="{StaticResource Body}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0" />
                         </StackPanel>
                     </Grid>
                     <ProgressBar x:Name="Bar" Height="8" Margin="0,16,0,12" Maximum="1" />
-                    <Grid>
+                    <Grid x:Name="MetricsPanel">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
@@ -192,15 +218,15 @@
                             <TextBlock x:Name="M1" Style="{StaticResource Subtitle}" Text="–" />
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock x:Name="M2Label" Text="통신 속도" Style="{StaticResource Caption}" />
+                            <TextBlock x:Name="M2Label" Text="오늘" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M2" Style="{StaticResource Subtitle}" Text="–" />
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock x:Name="M3Label" Text="지난 결과" Style="{StaticResource Caption}" />
+                            <TextBlock x:Name="M3Label" Text="통신 속도" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M3" Style="{StaticResource Subtitle}" Text="–" />
                         </StackPanel>
                     </Grid>
-                    <ItemsControl x:Name="StepList" Margin="0,16,0,0">
+                    <ItemsControl x:Name="StepList" Margin="0,16,0,0" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <UniformGrid Rows="1" />
@@ -209,11 +235,60 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="0,0,4,0" ToolTip="{Binding Name}">
-                                    <Border Height="4" CornerRadius="2" Background="{Binding BarBrush}" Margin="0,0,0,6" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding IconBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,4,0" />
-                                        <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{Binding TextBrush}" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
+                                    <Border Height="4" CornerRadius="2" Margin="0,0,0,8">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding State}" Value="Done">
+                                                        <Setter Property="Background" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding State}" Value="Active">
+                                                        <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding State}" Value="Failed">
+                                                        <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="16" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Icon}" Margin="0,2,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="Done">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Active">
+                                                            <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Failed">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="Pending">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
                                     <TextBlock Text="{Binding TimeText}" Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </DataTemplate>
@@ -229,7 +304,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Grid Margin="24,10,24,4">
+                    <Grid Margin="24,12,24,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -240,6 +315,7 @@
                         </TextBlock>
                     </Grid>
                     <ListBox x:Name="LogList" Grid.Row="1" BorderThickness="0" Background="Transparent" Padding="20,0,20,8"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              ItemTemplate="{StaticResource LogLineTemplate}" />
                 </Grid>
@@ -252,7 +328,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" VerticalAlignment="Center" Text="F5 시작 · Esc 취소" />
+                    <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,16,0" />
                     <Button x:Name="StartButton" Grid.Column="1" Width="320" Height="56" FontSize="18" FontWeight="SemiBold"
                             Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작" />
                 </Grid>
@@ -265,7 +341,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="StatusLeft" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0" />
+            <TextBlock x:Name="StatusLeft" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             <TextBlock x:Name="StatusRight" Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0" />
         </Grid>
 
@@ -275,13 +351,12 @@
             <Border x:Name="DropFrame" Margin="16" CornerRadius="8" BorderThickness="2"
                     BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560">
-                    <TextBlock x:Name="DropIcon" Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="48" HorizontalAlignment="Center"
+                    <TextBlock x:Name="DropIcon" Text="&#xE896;" Style="{StaticResource Icon}" FontSize="48" HorizontalAlignment="Center"
                                Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
                     <TextBlock x:Name="DropTitle" Style="{StaticResource Title}" HorizontalAlignment="Center" Margin="0,8,0,0"
-                               TextAlignment="Center" TextWrapping="Wrap" Text="놓으면 펌웨어를 엽니다" />
+                               TextAlignment="Center" TextWrapping="Wrap" />
                     <TextBlock x:Name="DropDetail" Style="{StaticResource Body}" HorizontalAlignment="Center" Margin="0,8,0,0"
-                               TextAlignment="Center" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                               TextAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </Border>
         </Grid>

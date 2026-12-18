@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace DspUpdater.Core;
 
-public enum ImageFormat { BootTableBinary, BootTableAscii, IntelHex }
+public enum ImageFormat { BootTableBinary, BootTableAscii, IntelHex, CoffOut, ElfOut }
 
 /// <summary>검사 결과 한 줄. Error가 하나라도 있으면 업데이트를 시작하지 않음</summary>
 public sealed record ImageIssue(bool IsError, string Message);
@@ -12,8 +12,10 @@ public sealed class FirmwareImage
 {
     private readonly SortedDictionary<uint, ushort> _words;
 
-    private FirmwareImage(SortedDictionary<uint, ushort> words, ImageFormat format, string path, bool swapped)
+    private FirmwareImage(SortedDictionary<uint, ushort> words, ImageFormat format, string path, bool swapped,
+                          IReadOnlyList<string>? skipped = null)
     {
+        Skipped = skipped ?? [];
         _words = words;
         Format = format;
         Path = path;
@@ -23,6 +25,9 @@ public sealed class FirmwareImage
     }
 
     public ImageFormat Format { get; }
+
+    /// <summary>.out에서 플래시 밖이라 건너뛴 섹션 (이름 @주소)</summary>
+    public IReadOnlyList<string> Skipped { get; }
     public string Path { get; }
 
     /// <summary>Intel HEX의 워드 바이트 순서를 진입점 명령으로 판별해 뒤집었는지</summary>
@@ -36,6 +41,8 @@ public sealed class FirmwareImage
     {
         ImageFormat.BootTableBinary => "부트 테이블 (바이너리)",
         ImageFormat.BootTableAscii => "부트 테이블 (ASCII)",
+        ImageFormat.CoffOut => ".out (COFF)",
+        ImageFormat.ElfOut => ".out (ELF)",
         _ => "Intel HEX",
     };
 
@@ -52,6 +59,7 @@ public sealed class FirmwareImage
 
     public static FirmwareImage FromBytes(byte[] data, string path = "")
     {
+        if (ObjectFile.IsCoff(data) || ObjectFile.IsElf(data)) return FromObject(data, path);
         BootTable? bt = BootTable.TryRead(data);
         if (bt != null)
         {
@@ -63,6 +71,34 @@ public sealed class FirmwareImage
         if (data.Length > 0 && data.SkipWhile(b => b is (byte)' ' or (byte)'\r' or (byte)'\n').FirstOrDefault() == (byte)':')
             return ReadIntelHex(data, path);
         throw new InvalidDataException("지원하지 않는 파일 형식입니다. hex2000으로 만든 부트 테이블(-boot -sci8 -b 또는 -a) 또는 Intel HEX(-i)를 선택하세요.");
+    }
+
+    /// <summary>
+    /// 링커 출력(.out)에서 적재 섹션만 모은다. 전부 플래시 밖인 섹션(RAM 초기값, .reset, OTP 등)은 쓰지 않고 목록만 남긴다.
+    /// 일부만 플래시에 걸친 섹션은 그대로 넣어 검사에서 오류가 나게 한다.
+    /// </summary>
+    private static FirmwareImage FromObject(byte[] data, string path)
+    {
+        var (sections, _, kind) = ObjectFile.Read(data);
+        bool elf = kind == "ELF";
+        // ELF 주소가 바이트 단위로 기록된 경우(플래시 범위의 2배) 워드 주소로 환산
+        bool byteAddr = elf && sections.Count > 0 && sections.All(s => s.Address >= 2 * F2808.FlashStart);
+        var words = new SortedDictionary<uint, ushort>();
+        var skipped = new List<string>();
+        foreach (LoadSection sec in sections)
+        {
+            uint start = byteAddr ? sec.Address / 2 : sec.Address;
+            uint end = start + (uint)sec.Words.Length - 1;
+            if (end < F2808.FlashStart || start > F2808.FlashEnd)
+            {
+                skipped.Add($"{sec.Name} @0x{start:X6}");
+                continue;
+            }
+            for (int i = 0; i < sec.Words.Length; i++) words[start + (uint)i] = sec.Words[i];
+        }
+        if (words.Count == 0)
+            throw new InvalidDataException(".out에 플래시(0x3E8000~0x3F7FFF)에 쓸 섹션이 없습니다. RAM 빌드가 아니라 플래시 빌드 구성으로 만든 .out인지 확인하세요.");
+        return new FirmwareImage(words, elf ? ImageFormat.ElfOut : ImageFormat.CoffOut, path, false, skipped);
     }
 
     /// <summary>
@@ -183,7 +219,9 @@ public sealed class FirmwareImage
                        : "CSM 암호 영역(0x3F7FF8~)이 0xFFFF가 아닙니다. 이 장비는 CSM을 쓰지 않으므로 거부합니다."));
             break;
         }
-        if (issues.Count == 0 && UsedSectors.Count < 4)
+        if (Skipped.Count > 0)
+            issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개는 쓰지 않습니다: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
+        if (!issues.Any(i => i.IsError) && UsedSectors.Count < 4)
             issues.Add(new ImageIssue(false, $"이미지가 섹터 {UsedSectorText}만 씁니다. 나머지 섹터도 지웁니다(설정에서 변경)."));
         return issues;
     }

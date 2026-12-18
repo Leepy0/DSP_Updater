@@ -43,7 +43,11 @@ public sealed class DeviceException(byte cmd, byte status, ushort flashStatus) :
 }
 
 /// <summary>응답이 없거나 깨짐 (통신 문제)</summary>
-public sealed class LinkException(string message) : Exception(message);
+public sealed class LinkException(string message, string? fix = null) : Exception(message)
+{
+    /// <summary>현장에서 할 일 (화면에 표시). 없으면 화면이 일반 안내를 씀</summary>
+    public string? Fix { get; } = fix;
+}
 
 /// <summary>프레임 만들기 · 읽기 (docs/protocol.md)</summary>
 public static class Frame

@@ -6,13 +6,18 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Threading;
 using DspUpdater.Core;
 using Microsoft.Win32;
 
@@ -26,22 +31,37 @@ public partial class MainWindow : Window
 {
     private static readonly int[] RomBaudChoices = { 9600, 19200, 38400 };
     private const int RecentMax = 5;
+    private const string FirmwareExt = ".out";
+    private const long MaxFileBytes = 64L * 1024 * 1024;
+
+    // Segoe Fluent Icons
+    private const string IcoOpen = "\uE8E5", IcoReady = "\uE768", IcoOk = "\uE73E", IcoError = "\uEA39", IcoWarn = "\uE7BA",
+                         IcoSync = "\uE895", IcoPower = "\uE7E8", IcoCancel = "\uE711", IcoDrop = "\uE896", IcoBlocked = "\uE733";
 
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly ObservableCollection<LogLine> _log = new();
     private readonly ObservableCollection<StepItem> _steps = new();
     private FirmwareImage? _image;
     private bool _imageOk;
+    private (DateTime Written, long Length) _imageStamp;
     private CancellationTokenSource? _cts;
     private UpdateSession? _session;
     private bool _running;
     private bool _loading = true;
+    private bool _lastFailed;
+    private DateTime _buttonChangedAt;
+    private int _idleGen;
+    private bool _portRefreshPending;
+    private DispatcherTimer? _portTimer;
+    private DispatcherTimer? _toastTimer;
+    private Window? _logWindow;
 
     // 메뉴에서 바꾸는 설정
     private int _baud;
     private int _romBaud;
     private double _oscMHz;
     private bool _eraseAll;
+    private bool _autoNext;
 
     public MainWindow()
     {
@@ -50,13 +70,15 @@ public partial class MainWindow : Window
         StepList.ItemsSource = _steps;
         foreach (UpdateStage s in Enum.GetValues<UpdateStage>().Where(s => s != UpdateStage.Done))
             _steps.Add(new StepItem(s, StageName(s)));
+        TaskbarItemInfo = new TaskbarItemInfo();
 
         _baud = _settings.GetInt("Baud", 115200);
         _romBaud = _settings.GetInt("RomBaud", 19200);
         _oscMHz = _settings.GetDouble("OscMHz", 20);
         _eraseAll = _settings.GetBool("EraseAll", true);
-        SyncBaudMenu();
-        RefreshPorts(_settings.Get("Port", ""));
+        _autoNext = _settings.GetBool("AutoNext", false);
+        ApplyTheme(_settings.Get("Theme", "System"));
+        SyncMenus();
         RefreshRecent();
 
         RestoreWindow();
@@ -65,63 +87,191 @@ public partial class MainWindow : Window
         string last = _settings.Get("LastFile", "");
         if (last.Length > 0 && File.Exists(last)) LoadImage(last, quiet: true);
         SetIdle();
+        _ = RefreshPortsAsync(_settings.Get("Port", ""), preferNew: false);
         InitAppUpdate();
+        Loaded += (_, _) => StartButton.Focus();
     }
 
     // ───────────── 펌웨어 파일 ─────────────
 
-    private void OnOpenFile(object sender, ExecutedRoutedEventArgs e)
+    private void OnCanEditWhenIdle(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = !_running;
+
+    private void OnOpenFile(object sender, ExecutedRoutedEventArgs e) => OpenFileDialogAndLoad();
+
+    private void OpenFileDialogAndLoad()
     {
         if (_running) return;
         var dlg = new OpenFileDialog
         {
-            Title = "펌웨어 파일 선택",
-            Filter = "펌웨어 (*.bin;*.txt;*.hex;*.a00)|*.bin;*.txt;*.hex;*.a00|모든 파일 (*.*)|*.*",
+            Title = "펌웨어 .out 파일 선택",
+            Filter = "TI 링커 출력 (*.out)|*.out",
         };
         string last = _settings.Get("LastFile", "");
         if (last.Length > 0 && Directory.Exists(Path.GetDirectoryName(last))) dlg.InitialDirectory = Path.GetDirectoryName(last);
         if (dlg.ShowDialog(this) == true) LoadImage(dlg.FileName, quiet: false);
     }
 
-    private static readonly string[] FirmwareExtensions = [".bin", ".txt", ".hex", ".a00", ".a0", ".i00", ".i0"];
-
-    private enum DropKind { None, Ok, Unknown, Busy, Folder }
-
-    /// <summary>끌어온 항목 중 열 파일과 상태를 고른다. 여러 개면 펌웨어 확장자인 첫 파일.</summary>
-    private (DropKind Kind, string? Path, int Count) InspectDrop(IDataObject data)
+    private void OnRecentClick(object sender, RoutedEventArgs e)
     {
-        if (!data.GetDataPresent(DataFormats.FileDrop) || data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } items)
-            return (DropKind.None, null, 0);
-        if (_running) return (DropKind.Busy, null, items.Length);
-        var files = items.Where(File.Exists).ToArray();
-        if (files.Length == 0) return (DropKind.Folder, null, items.Length);
-        string? known = files.FirstOrDefault(f => FirmwareExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()));
-        return known != null ? (DropKind.Ok, known, items.Length) : (DropKind.Unknown, files[0], items.Length);
+        if (_running || sender is not FrameworkElement { Tag: string path }) return;
+        if (!File.Exists(path))
+        {
+            RemoveRecent(path);
+            ShowNotice("파일이 없습니다", path, "옮겨졌거나 지워져 최근 목록에서 뺐습니다.");
+            return;
+        }
+        LoadImage(path, quiet: false);
     }
 
-    private System.Windows.Threading.DispatcherTimer? _dropHideTimer;
+    /// <summary>
+    /// .out을 읽어 검사한다. 실패하면 지금 열려 있는 펌웨어는 그대로 두고 오류만 알린다.
+    /// </summary>
+    private bool LoadImage(string path, bool quiet)
+    {
+        try
+        {
+            if (!string.Equals(Path.GetExtension(path), FirmwareExt, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"{Path.GetFileName(path)}은(는) .out 파일이 아닙니다.");
+            var fi = new FileInfo(path);
+            if (fi.Length > MaxFileBytes) throw new InvalidDataException($"파일이 너무 큽니다 ({fi.Length / 1048576} MB).");
+            FirmwareImage img = FirmwareImage.Load(path);
+            var issues = img.Validate();
+            _image = img;
+            _imageOk = !issues.Any(i => i.IsError);
+            _imageStamp = (fi.LastWriteTimeUtc, fi.Length);
+            FileContent.Visibility = Visibility.Visible;
+            FileName.Text = Path.GetFileName(path);
+            FilePath.Text = $"{Path.GetDirectoryName(path)} · {fi.LastWriteTime:MM-dd HH:mm}";
+            FileSize.Text = $"{img.WordCount * 2 / 1024.0:0.0} KB · 섹터 {(img.UsedSectorText.Length > 0 ? img.UsedSectorText : "없음")} · {img.FormatName}";
+            FileCrc.Text = $"0x{img.Crc32:X8}";
+            FileIssues.ItemsSource = issues.Count == 0
+                ? new[] { new IssueItem(IcoOk, "플래시 범위 · 진입점 · CSM", "Ok") }
+                : issues.Select(i => new IssueItem(i.IsError ? IcoError : IcoWarn, i.Message, i.IsError ? "Error" : "Warn")).ToArray();
+            _settings.Set("LastFile", path);
+            AddRecent(path);
+            _settings.Save();
+            if (!quiet) AddLog(LogLevel.Info, $"파일 열기: {path} ({img.FormatName}, CRC32 0x{img.Crc32:X8})");
+            SetIdle();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException
+                                       or ArgumentException)
+        {
+            if (!quiet)
+            {
+                AddLog(LogLevel.Error, $"파일을 읽을 수 없습니다: {path}: {ex.Message}");
+                ShowNotice("파일을 열 수 없습니다", ex.Message,
+                    "CCS로 플래시 빌드한 F2808 프로젝트의 .out(Debug 또는 Release 폴더)을 고르세요." +
+                    (_image != null ? " 지금 열린 펌웨어는 그대로입니다." : ""));
+            }
+            else
+            {
+                SetIdle();
+            }
+            return false;
+        }
+    }
+
+    /// <summary>시작 직전: 디스크의 파일이 바뀌었으면 다시 읽는다 (같은 이름으로 새로 빌드한 경우)</summary>
+    private bool EnsureImageCurrent()
+    {
+        if (_image == null) return false;
+        var fi = new FileInfo(_image.Path);
+        if (!fi.Exists)
+        {
+            ShowNotice("펌웨어 파일이 없습니다", _image.Path, "옮겨졌거나 지워졌습니다. 파일을 다시 고르세요.");
+            return false;
+        }
+        if ((fi.LastWriteTimeUtc, fi.Length) == _imageStamp) return true;
+        AddLog(LogLevel.Warn, $"파일이 바뀌어 다시 읽었습니다: {fi.Name} ({fi.LastWriteTime:HH:mm:ss})");
+        uint before = _image.Crc32;
+        if (!LoadImage(_image.Path, quiet: false) || !_imageOk) return false;
+        if (_image.Crc32 != before) ShowToast($"파일이 바뀌어 새로 읽었습니다 · CRC32 0x{_image.Crc32:X8}");
+        return true;
+    }
+
+    // ───────────── 끌어다 놓기 ─────────────
+
+    private enum DropKind { None, Ok, Busy, NotOut, NoOutInFolder, Virtual, TooBig }
+
+    private IDataObject? _dropData;
+    private (DropKind Kind, string? Path, string Detail) _dropInfo;
+    private DispatcherTimer? _dropHideTimer;
+
+    /// <summary>끌어온 것을 판정한다. 같은 끌기 동안에는 한 번만 계산 (파일 시스템 접근)</summary>
+    private (DropKind Kind, string? Path, string Detail) InspectDrop(IDataObject data)
+    {
+        if (ReferenceEquals(data, _dropData) && !(_running && _dropInfo.Kind != DropKind.Busy)) return _dropInfo;
+        _dropData = data;
+        return _dropInfo = Classify(data);
+    }
+
+    private (DropKind, string?, string) Classify(IDataObject data)
+    {
+        if (!data.GetDataPresent(DataFormats.FileDrop))
+            return data.GetDataPresent("FileGroupDescriptorW") || data.GetDataPresent("FileGroupDescriptor")
+                ? (DropKind.Virtual, null, "")
+                : (DropKind.None, null, "");
+        if (data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } items) return (DropKind.None, null, "");
+        if (_running) return (DropKind.Busy, null, "");
+
+        string? file = items.FirstOrDefault(p => File.Exists(p) && string.Equals(Path.GetExtension(p), FirmwareExt, StringComparison.OrdinalIgnoreCase));
+        if (file != null)
+        {
+            if (new FileInfo(file).Length > MaxFileBytes) return (DropKind.TooBig, file, "");
+            return (DropKind.Ok, file, items.Length > 1 ? $"{items.Length}개 중 첫 .out 파일만 엽니다." : "");
+        }
+        string? folder = items.FirstOrDefault(Directory.Exists);
+        if (folder != null)
+        {
+            // CCS 프로젝트 폴더를 끌어온 경우: Debug · Release 아래 .out 중 가장 최근 것
+            string[] outs;
+            try
+            {
+                outs = Directory.EnumerateFiles(folder, "*" + FirmwareExt,
+                    new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true })
+                    .Take(50).ToArray();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                outs = [];
+            }
+            if (outs.Length == 0) return (DropKind.NoOutInFolder, null, "");
+            string newest = outs.OrderByDescending(File.GetLastWriteTimeUtc).First();
+            return (DropKind.Ok, newest, outs.Length > 1
+                ? $"폴더 안 .out {outs.Length}개 중 가장 최근 파일입니다 ({Path.GetRelativePath(folder, newest)})."
+                : $"폴더 안 {Path.GetRelativePath(folder, newest)}");
+        }
+        return (DropKind.NotOut, items[0], "");
+    }
+
+    private void OnDragEnter(object sender, DragEventArgs e)
+    {
+        if (!ReferenceEquals(e.Data, _dropData)) _dropData = null;
+        OnDragOver(sender, e);
+    }
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
         _dropHideTimer?.Stop();
-        var (kind, path, count) = InspectDrop(e.Data);
-        e.Effects = kind is DropKind.Ok or DropKind.Unknown ? DragDropEffects.Copy : DragDropEffects.None;
+        var (kind, path, detail) = InspectDrop(e.Data);
+        e.Effects = kind == DropKind.Ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
         if (kind == DropKind.None) { DropOverlay.Visibility = Visibility.Collapsed; return; }
 
-        bool ok = kind is DropKind.Ok or DropKind.Unknown;
+        bool ok = kind == DropKind.Ok;
         string accent = ok ? "AccentFillColorDefaultBrush" : "SystemFillColorCriticalBrush";
         DropFrame.SetResourceReference(Border.BorderBrushProperty, accent);
         DropIcon.SetResourceReference(TextBlock.ForegroundProperty, accent);
-        DropIcon.Text = ok ? "\uE896" : "\uE733";
+        DropIcon.Text = ok ? IcoDrop : IcoBlocked;
         (DropTitle.Text, DropDetail.Text) = kind switch
         {
-            DropKind.Ok => ($"놓으면 {Path.GetFileName(path)}을(를) 엽니다",
-                            count > 1 ? $"파일 {count}개 중 첫 펌웨어 파일만 엽니다." : "부트 테이블 또는 Intel HEX"),
-            DropKind.Unknown => ($"놓으면 {Path.GetFileName(path)}을(를) 열어 봅니다",
-                                 "펌웨어 확장자(.bin .txt .hex .a00)가 아닙니다. 내용으로 형식을 판별합니다."),
+            DropKind.Ok => ($"놓으면 {Path.GetFileName(path)}을(를) 엽니다", detail.Length > 0 ? detail : "TI 링커 출력 (.out)"),
             DropKind.Busy => ("업데이트 중에는 파일을 바꿀 수 없습니다", "끝나거나 취소(Esc)한 뒤에 다시 놓으세요."),
-            _ => ("폴더는 열 수 없습니다", "펌웨어 파일 하나를 끌어다 놓으세요."),
+            DropKind.NotOut => (".out 파일만 열 수 있습니다", $"{Path.GetFileName(path)}은(는) .out이 아닙니다. CCS 빌드 결과 폴더(Debug · Release)의 .out을 끌어오세요."),
+            DropKind.NoOutInFolder => ("폴더 안에 .out이 없습니다", "CCS 프로젝트 폴더나 Debug · Release 폴더, 또는 .out 파일을 끌어오세요."),
+            DropKind.Virtual => ("먼저 폴더에 저장하세요", "메일 첨부나 압축 파일 안의 파일은 바로 열 수 없습니다. 바탕 화면 등에 저장한 뒤 끌어오세요."),
+            _ => ("파일이 너무 큽니다", $"{Path.GetFileName(path)}은(는) 64 MB를 넘습니다. 펌웨어 .out이 맞는지 확인하세요."),
         };
         DropOverlay.Visibility = Visibility.Visible;
     }
@@ -130,85 +280,34 @@ public partial class MainWindow : Window
     {
         // 자식 요소 사이를 지날 때도 Leave→Enter가 연달아 오므로 잠깐 기다렸다가 닫는다.
         // (창 밖으로 나가거나 Esc로 끌기를 그만두면 Over가 다시 오지 않아 닫힌다.)
-        _dropHideTimer ??= CreateDropHideTimer();
+        _dropHideTimer ??= NewTimer(150, () => { DropOverlay.Visibility = Visibility.Collapsed; _dropData = null; });
         _dropHideTimer.Stop();
         _dropHideTimer.Start();
         e.Handled = true;
-    }
-
-    private System.Windows.Threading.DispatcherTimer CreateDropHideTimer()
-    {
-        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-        t.Tick += (_, _) => { t.Stop(); DropOverlay.Visibility = Visibility.Collapsed; };
-        return t;
     }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
         _dropHideTimer?.Stop();
         DropOverlay.Visibility = Visibility.Collapsed;
-        e.Handled = true;
         var (kind, path, _) = InspectDrop(e.Data);
-        if (kind is not (DropKind.Ok or DropKind.Unknown) || path == null) return;
-        Activate();
-        LoadImage(path, quiet: false);
-    }
-
-    private void OnRecentClick(object sender, RoutedEventArgs e)
-    {
-        if (_running || sender is not FrameworkElement { Tag: string path }) return;
-        if (!File.Exists(path))
+        _dropData = null;
+        e.Effects = kind == DropKind.Ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        if (kind != DropKind.Ok || path == null) return;
+        // 끌기를 시작한 탐색기가 기다리지 않도록 드롭 처리를 끝낸 뒤 연다
+        Dispatcher.BeginInvoke(() =>
         {
-            ShowError("파일이 없습니다", path, "옮겨졌거나 지워졌습니다. 최근 목록에서 뺍니다.");
-            RemoveRecent(path);
-            return;
-        }
-        LoadImage(path, quiet: false);
-    }
-
-    private void LoadImage(string path, bool quiet)
-    {
-        try
-        {
-            FirmwareImage img = FirmwareImage.Load(path);
-            var issues = img.Validate();
-            _image = img;
-            _imageOk = !issues.Any(i => i.IsError);
-            FileContent.Visibility = Visibility.Visible;
-            FileName.Text = Path.GetFileName(path);
-            FilePath.Text = $"{Path.GetDirectoryName(path)} · {File.GetLastWriteTime(path):MM-dd HH:mm}";
-            FileSize.Text = $"{img.WordCount * 2 / 1024.0:0.0} KB · 섹터 {(img.UsedSectorText.Length > 0 ? img.UsedSectorText : "없음")}" +
-                            (img.ByteSwapped ? " · 바이트 순서 보정" : "");
-            FileCrc.Text = $"0x{img.Crc32:X8}";
-            FileIssues.ItemsSource = issues.Count == 0
-                ? new[] { new IssueItem("✓", "플래시 범위 · 진입점 · CSM", "SystemFillColorSuccessBrush") }
-                : issues.Select(i => new IssueItem(i.IsError ? "✕" : "!", i.Message,
-                    i.IsError ? "SystemFillColorCriticalBrush" : "SystemFillColorCautionBrush")).ToArray();
-            _settings.Set("LastFile", path);
-            AddRecent(path);
-            _settings.Save();
-            if (!quiet) AddLog(LogLevel.Info, $"파일 열기: {path} ({img.FormatName}, CRC32 0x{img.Crc32:X8})");
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
-        {
-            _image = null;
-            _imageOk = false;
-            FileContent.Visibility = Visibility.Collapsed;
-            FileName.Text = "파일을 선택하세요";
-            FilePath.Text = "부트 테이블(.bin, .txt) 또는 Intel HEX. 창 아무 곳에나 끌어다 놓아도 됩니다.";
-            if (!quiet)
-            {
-                AddLog(LogLevel.Error, $"파일을 읽을 수 없습니다: {ex.Message}");
-                ShowError("파일을 읽을 수 없습니다", ex.Message, "hex2000 출력 형식(-boot -sci8 -b, -a 또는 -i -romwidth 16)을 확인하세요.");
-            }
-        }
-        SetIdle();
+            Activate();
+            LoadImage(path, quiet: false);
+        }, DispatcherPriority.Background);
     }
 
     // ───────────── 최근 파일 ─────────────
 
     private List<string> RecentPaths() =>
-        _settings.Get("Recent", "").Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
+        _settings.Get("Recent", "").Split('|', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => string.Equals(Path.GetExtension(p), FirmwareExt, StringComparison.OrdinalIgnoreCase)).ToList();
 
     private void AddRecent(string path)
     {
@@ -231,7 +330,7 @@ public partial class MainWindow : Window
     /// <summary>왼쪽 패널에는 지금 파일을 뺀 최근 3개, 파일 메뉴에는 전부</summary>
     private void RefreshRecent()
     {
-        string current = _settings.Get("LastFile", "");
+        string current = _image?.Path ?? "";
         var items = RecentPaths().Select(p => new RecentItem(p)).ToList();
         var others = items.Where(r => !string.Equals(r.Path, current, StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
         RecentList.ItemsSource = others;
@@ -244,26 +343,74 @@ public partial class MainWindow : Window
             mi.Click += OnRecentClick;
             RecentMenu.Items.Add(mi);
         }
-        RecentMenu.IsEnabled = items.Count > 0;
+        RecentMenu.IsEnabled = items.Count > 0 && !_running;
     }
 
-    // ───────────── 포트 · 설정 메뉴 ─────────────
+    // ───────────── COM 포트 ─────────────
 
-    private void OnRefreshPorts(object sender, RoutedEventArgs e) => RefreshPorts((PortBox.SelectedItem as string) ?? "");
+    private string? SelectedPort => (PortBox.SelectedItem as PortInfo)?.Name;
 
-    private void RefreshPorts(string select)
+    private void OnRefreshPorts(object sender, RoutedEventArgs e) => _ = RefreshPortsAsync(SelectedPort ?? "", preferNew: false);
+
+    /// <summary>
+    /// 포트 목록을 다시 읽는다 (WMI 장치 이름 포함, UI 스레드 밖).
+    /// preferNew: USB를 새로 꽂았을 때 새로 생긴 포트를 고른다
+    /// </summary>
+    private async Task RefreshPortsAsync(string select, bool preferNew)
     {
-        string[] ports = SerialPortLink.PortNames();
+        var before = (PortBox.ItemsSource as IEnumerable<PortInfo>)?.Select(p => p.Name).ToHashSet() ?? [];
+        IReadOnlyList<PortInfo> ports = await Task.Run(() => PortInfo.Enumerate());
+        if (_running) { _portRefreshPending = true; return; }
+
+        PortInfo? pick = null;
+        if (preferNew && before.Count > 0) pick = ports.FirstOrDefault(p => !before.Contains(p.Name));
+        pick ??= ports.FirstOrDefault(p => p.Name == select)
+              ?? ports.FirstOrDefault(p => p.LooksUsbSerial)
+              ?? ports.FirstOrDefault();
+        _loading = true;
         PortBox.ItemsSource = ports;
-        PortBox.SelectedItem = ports.Contains(select) ? select : ports.LastOrDefault();
-        if (!_loading) SetIdle();
-    }
-
-    private void OnOptionChanged(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
+        PortBox.SelectedItem = pick;
+        _loading = false;
+        if (preferNew && pick != null && !before.Contains(pick.Name)) ShowToast($"{pick.Display} 연결됨");
         SetIdle();
     }
+
+    private void OnPortChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (SelectedPort is string p)
+        {
+            _settings.Set("Port", p);
+            _settings.Save();
+        }
+        SetIdle();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        // USB-시리얼을 꽂거나 빼면 포트 목록을 자동으로 다시 읽음
+        if (PresentationSource.FromVisual(this) is HwndSource src) src.AddHook(WndProc);
+        RestorePlacement();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_DEVICECHANGE = 0x0219, DBT_DEVNODES_CHANGED = 0x0007, DBT_DEVICEARRIVAL = 0x8000, DBT_DEVICEREMOVECOMPLETE = 0x8004;
+        if (msg == WM_DEVICECHANGE && (int)wParam is DBT_DEVNODES_CHANGED or DBT_DEVICEARRIVAL or DBT_DEVICEREMOVECOMPLETE)
+        {
+            _portTimer ??= NewTimer(700, () =>
+            {
+                if (_running) _portRefreshPending = true;
+                else _ = RefreshPortsAsync(SelectedPort ?? "", preferNew: true);
+            });
+            _portTimer.Stop();
+            _portTimer.Start();
+        }
+        return IntPtr.Zero;
+    }
+
+    // ───────────── 설정 메뉴 ─────────────
 
     private void OnBaudMenu(object sender, RoutedEventArgs e)
     {
@@ -273,17 +420,43 @@ public partial class MainWindow : Window
             _settings.Set("Baud", b);
             _settings.Save();
         }
-        SyncBaudMenu();
+        SyncMenus();
         SetIdle();
     }
 
-    private void SyncBaudMenu()
+    private void OnAutoNextMenu(object sender, RoutedEventArgs e)
+    {
+        _autoNext = AutoNextMenu.IsChecked;
+        _settings.Set("AutoNext", _autoNext);
+        _settings.Save();
+        SetIdle();
+    }
+
+    private void OnThemeMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string t }) return;
+        _settings.Set("Theme", t);
+        _settings.Save();
+        ApplyTheme(t);
+        SyncMenus();
+    }
+
+    private static void ApplyTheme(string t) =>
+        Application.Current.ThemeMode = t switch { "Light" => ThemeMode.Light, "Dark" => ThemeMode.Dark, _ => ThemeMode.System };
+
+    private void SyncMenus()
     {
         Baud115.IsChecked = _baud == 115200;
         Baud230.IsChecked = _baud == 230400;
         Baud460.IsChecked = _baud == 460800;
-        bool disabled = _running;
-        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = !disabled;
+        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = AdvancedMenu.IsEnabled = !_running;
+        AutoNextMenu.IsChecked = _autoNext;
+        string theme = _settings.Get("Theme", "System");
+        ThemeSystem.IsChecked = theme == "System";
+        ThemeLight.IsChecked = theme == "Light";
+        ThemeDark.IsChecked = theme == "Dark";
+        RecentMenu.IsEnabled = RecentMenu.Items.Count > 0 && !_running;
+        CommandManager.InvalidateRequerySuggested();
     }
 
     /// <summary>거의 안 바꾸는 값: 크리스탈 · ROM 보율 · 섹터</summary>
@@ -294,33 +467,35 @@ public partial class MainWindow : Window
         {
             Owner = this, Title = "고급 설정", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = FontFamily, FontSize = 14,
+            UseLayoutRounding = true,
         };
         var root = new StackPanel { Margin = new Thickness(24) };
-        TextBlock Label(string t) => new() { Text = t, FontSize = 12, Margin = new Thickness(0, 0, 0, 4) };
+        Label Lbl(string t, UIElement target) => new() { Content = t, Target = target, FontSize = 12, Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 4) };
 
-        root.Children.Add(Label("크리스탈 (MHz) · SYSCLK = 크리스탈 × PLL DIV / 2 ≤ 100 MHz"));
-        var osc = new TextBox { Text = _oscMHz.ToString(CultureInfo.InvariantCulture), MinHeight = 36, Margin = new Thickness(0, 0, 0, 12) };
+        var osc = new TextBox { Text = _oscMHz.ToString(CultureInfo.InvariantCulture), MinHeight = 40, Margin = new Thickness(0, 0, 0, 12) };
+        root.Children.Add(Lbl("크리스탈 _MHz · SYSCLK = 크리스탈 × PLL DIV / 2 ≤ 100 MHz", osc));
         root.Children.Add(osc);
-        root.Children.Add(Label("ROM 부트 보율 (자동 보율 맞춤 단계)"));
-        var rom = new ComboBox { MinHeight = 36, Margin = new Thickness(0, 0, 0, 12) };
+        var rom = new ComboBox { MinHeight = 40, Margin = new Thickness(0, 0, 0, 12) };
         foreach (int b in RomBaudChoices) rom.Items.Add(new ComboBoxItem { Content = $"{b:N0} bps", Tag = b });
         rom.SelectedItem = rom.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == _romBaud) ?? rom.Items[1];
+        root.Children.Add(Lbl("_ROM 부트 보율 (자동 보율 맞춤 단계)", rom));
         root.Children.Add(rom);
-        var erase = new CheckBox { Content = "이미지가 쓰지 않는 섹터도 지우기", IsChecked = _eraseAll, Margin = new Thickness(0, 0, 0, 8) };
+        var erase = new CheckBox { Content = "이미지가 쓰지 않는 섹터도 지우기(_E)", IsChecked = _eraseAll, Margin = new Thickness(0, 0, 0, 8) };
         root.Children.Add(erase);
         var err = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         err.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
         root.Children.Add(err);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var save = new Button { Content = "저장", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+        var save = new Button { Content = "저장", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
         save.SetResourceReference(StyleProperty, "AccentButtonStyle");
-        var cancel = new Button { Content = "취소", Padding = new Thickness(16, 6, 16, 6), IsCancel = true };
+        var cancel = new Button { Content = "취소", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), IsCancel = true };
         save.Click += (_, _) =>
         {
             if (!double.TryParse(osc.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || v < 5 || v > 35)
             {
                 err.Text = "크리스탈 주파수는 5~35 사이 숫자로 입력하세요.";
+                osc.Focus();
                 return;
             }
             _oscMHz = v;
@@ -337,6 +512,7 @@ public partial class MainWindow : Window
         buttons.Children.Add(cancel);
         root.Children.Add(buttons);
         w.Content = root;
+        w.Loaded += (_, _) => osc.Focus();
         w.ShowDialog();
         SetIdle();
     }
@@ -351,16 +527,21 @@ public partial class MainWindow : Window
 
     private void OnExit(object sender, RoutedEventArgs e) => Close();
 
-    private void OnOpenLoaderFolder(object sender, RoutedEventArgs e)
+    private void OnOpenLoaderFolder(object sender, RoutedEventArgs e) => OpenFolder(Loaders.FolderPath);
+
+    private void OnOpenLogFolder(object sender, RoutedEventArgs e) => OpenFolder(AppLog.Folder);
+
+    private void OpenFolder(string path)
     {
         try
         {
-            Directory.CreateDirectory(Loaders.FolderPath);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Loaders.FolderPath}\"") { UseShellExecute = true });
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            ShowError("폴더를 열 수 없습니다", ex.Message, "");
+            AddLog(LogLevel.Error, $"폴더를 열 수 없습니다: {path}: {ex.Message}");
+            ShowToast($"폴더를 열 수 없습니다: {path}");
         }
     }
 
@@ -368,7 +549,9 @@ public partial class MainWindow : Window
 
     private void OnStartKey(object sender, ExecutedRoutedEventArgs e)
     {
-        if (!_running && StartButton.IsEnabled) StartUpdate();
+        if (_running) return;
+        if (_image == null) OpenFileDialogAndLoad();
+        else if (StartButton.IsEnabled) StartUpdate(auto: false);
     }
 
     private void OnCancelKey(object sender, ExecutedRoutedEventArgs e)
@@ -378,17 +561,21 @@ public partial class MainWindow : Window
 
     private void OnStartStop(object sender, RoutedEventArgs e)
     {
+        // 시작 버튼이 같은 자리에서 '취소'로 바뀌므로, 바뀐 직후의 두 번째 클릭(더블클릭)은 무시
+        if ((DateTime.UtcNow - _buttonChangedAt).TotalMilliseconds < 500) return;
         if (_running) RequestCancel();
-        else StartUpdate();
+        else if (_image == null) OpenFileDialogAndLoad();
+        else StartUpdate(auto: false);
     }
 
-    private async void StartUpdate()
+    private async void StartUpdate(bool auto)
     {
-        if (_image == null || !_imageOk) return;
+        if (_running) return;
+        if (!EnsureImageCurrent() || _image == null || !_imageOk) return;
         UpdateOptions opt = Options();
-        if (PortBox.SelectedItem is not string port)
+        if (SelectedPort is not string port)
         {
-            ShowError("COM 포트가 없습니다", "USB-시리얼 변환기를 꽂거나 PC COM 포트를 확인한 뒤 ↻를 누르세요.", "");
+            ShowNotice("COM 포트가 없습니다", "USB-시리얼 변환기를 꽂으면 자동으로 찾습니다.", "PC COM 포트를 쓰면 ↻를 누르세요.");
             return;
         }
 
@@ -399,54 +586,77 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {
-            ShowError("업데이트용 로더가 없습니다", ex.Message, "도구 › 로더 폴더 열기");
+            ShowNotice("업데이트용 로더가 없습니다", ex.Message, "도구 › 로더 폴더 열기에서 stage1.bin, kernel.bin을 넣으세요.");
             return;
         }
 
-        _settings.Set("Port", port);
-        _settings.Save();
         FirmwareImage image = _image;
+        _session = null;
         _cts = new CancellationTokenSource();
         _running = true;
+        _lastFailed = false;
         foreach (StepItem s in _steps) s.Reset();
         SetRunningUi();
-        AddLog(LogLevel.Info, $"시작: {port}, 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
+        SetState(IcoSync, $"{port} 여는 중", "", null);
+        AddLog(LogLevel.Info, $"시작: {port}, 파일 {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8}), 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
 
         var progress = new Progress<UpdateProgress>(OnProgress);
         void Log(LogLevel l, string m) => Dispatcher.InvokeAsync(() => AddLog(l, m));
         CancellationToken ct = _cts.Token;
+        bool opened = false;
+        bool chainNext = false;
+        var sw = Stopwatch.StartNew();
         try
         {
             UpdateResult r = await Task.Run(() =>
             {
                 using var link = new SerialPortLink(port, opt.RomBaud);
-                _session = new UpdateSession(link, loaders, image, opt, progress, Log);
-                return _session.Run(ct);
+                opened = true;
+                var session = new UpdateSession(link, loaders, image, opt, progress, Log);
+                _session = session;
+                return session.Run(ct);
             });
             _settings.Set("LastResult", $"ok|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
+            AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud, r.BaudFellBack ? $"fallback from {r.RequestedBaud}" : "");
+            string fell = r.BaudFellBack
+                ? $" {r.RequestedBaud:N0} bps가 안 돼 {r.Baud:N0} bps로 썼습니다. 이 보드는 설정 › 통신 속도를 {r.Baud:N0}로 두면 매번 1~2초 빠릅니다."
+                : "";
             ShowResult(true, $"완료 · {r.Elapsed.TotalSeconds:0.0}초",
-                $"케이블을 빼고 장치 전원을 다시 켜면 새 펌웨어로 시작합니다. CRC32 0x{r.Crc32:X8}, {r.Baud:N0} bps, 재전송 {r.Retries}회.");
+                $"부트 점퍼를 빼고 장치 전원을 다시 켜면 새 펌웨어로 시작합니다.{fell}\nCRC32 0x{r.Crc32:X8} · {r.Baud:N0} bps · 재전송 {r.Retries}회");
+            Notify(ok: true);
+            chainNext = _autoNext;
         }
         catch (OperationCanceledException)
         {
             bool touched = _session?.FlashTouched == true;
             AddLog(LogLevel.Warn, "사용자가 취소했습니다.");
-            ShowResult(false, "취소됨", touched
-                ? "플래시가 지워진 상태입니다. 케이블을 연결한 채로 장치 전원을 다시 켜고 업데이트를 다시 하세요."
+            AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? "flash erased" : "");
+            ShowResult(false, touched ? "취소됨 · 장치에 펌웨어 없음" : "취소됨 · 장치는 그대로", touched
+                ? "플래시를 지운 뒤 중단했습니다. 케이블과 부트 점퍼를 그대로 두고 장치 전원을 다시 켠 뒤 다시 시도(F5)하세요."
                 : "장치는 바뀌지 않았습니다.");
         }
         catch (Exception ex) when (ex is LinkException or DeviceException or InvalidOperationException or InvalidDataException
-                                       or IOException or UnauthorizedAccessException or TimeoutException)
+                                       or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
         {
             bool touched = _session?.FlashTouched == true;
-            AddLog(LogLevel.Error, ex.Message);
-            string fix = ex is UnauthorizedAccessException
-                ? $"{port}를 다른 프로그램(SDFlash, 터미널)이 쓰고 있습니다. 닫고 다시 시도하세요."
-                : touched
-                    ? "케이블을 연결한 채로 장치 전원을 다시 켜고 업데이트를 다시 하세요. ROM 부트는 지워지지 않으므로 복구됩니다."
-                    : "장치 전원을 다시 켜고 다시 시도하세요.";
-            _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
-            ShowResult(false, "실패", $"{ex.Message}\n{fix}");
+            bool waitingTimeout = auto && ex is LinkException && _session?.Stage == UpdateStage.WaitDevice && !touched;
+            AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, $"{ex.GetType().Name}: {ex.Message}");
+            if (waitingTimeout)
+            {
+                // 다음 장치 자동 대기 중 시간 초과: 실패가 아니라 대기 종료
+                foreach (StepItem s in _steps) s.Reset();
+                SetState(IcoReady, "다음 장치 대기를 마쳤습니다", "다음 장치를 연결하고 업데이트 시작(F5)을 누르세요.", null);
+            }
+            else
+            {
+                var (what, fix) = Explain(ex, port, opened, touched);
+                AppLog.History(port, image.Path, image.Crc32, "fail", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0,
+                               $"{_session?.Stage}: {ex.Message}");
+                _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
+                string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
+                ShowResult(false, touched ? $"{stage} 실패 · 장치에 펌웨어 없음" : $"{stage} 실패 · 장치는 그대로", $"{what}\n{fix}");
+                Notify(ok: false);
+            }
         }
         finally
         {
@@ -455,8 +665,44 @@ public partial class MainWindow : Window
             _cts = null;
             _settings.Save();
             SetIdleControls();
+            UpdateMetricsIdleSide();
             UpdateStatusBar();
+            if (_portRefreshPending)
+            {
+                _portRefreshPending = false;
+                _ = RefreshPortsAsync(SelectedPort ?? "", preferNew: false);
+            }
+            StartButton.Focus();
         }
+
+        if (chainNext) await WaitNextDevice();
+    }
+
+    /// <summary>예외를 현장 문구로: 무엇이 왜 · 무엇을 할지. 원문은 기록에만</summary>
+    private static (string What, string Fix) Explain(Exception ex, string port, bool opened, bool touched)
+    {
+        string retry = touched
+            ? "케이블과 부트 점퍼를 그대로 두고 장치 전원을 다시 켠 뒤 다시 시도(F5)하세요. ROM 부트는 지워지지 않으므로 복구됩니다."
+            : "장치 전원을 다시 켜고 다시 시도(F5)하세요.";
+        return ex switch
+        {
+            UnauthorizedAccessException when !opened => ($"{port}를 다른 프로그램이 쓰고 있습니다.", "SDFlash · 터미널 프로그램을 닫고 다시 시도(F5)하세요."),
+            IOException or ArgumentException when !opened => ($"{port}를 열 수 없습니다.", "USB-시리얼 변환기를 다시 꽂고 포트를 고른 뒤 다시 시도(F5)하세요."),
+            IOException or UnauthorizedAccessException or TimeoutException => ("통신이 끊겼습니다 (케이블 또는 USB 변환기 분리).", retry),
+            LinkException le => (le.Message, le.Fix ?? retry),
+            DeviceException de => ($"장치가 오류를 보고했습니다. {de.Message}", retry),
+            _ => (ex.Message, retry),
+        };
+    }
+
+    /// <summary>연속 작업: 3초 뒤 다음 장치를 자동으로 기다림 (그 사이 다른 조작을 하면 취소)</summary>
+    private async Task WaitNextDevice()
+    {
+        int mark = _idleGen;
+        FooterText.Text = "3초 뒤 다음 장치를 기다립니다 · 설정에서 끌 수 있음";
+        await Task.Delay(3000);
+        if (_running || _idleGen != mark || !_autoNext || _image == null) { UpdateFooter(); return; }
+        StartUpdate(auto: true);
     }
 
     private void RequestCancel()
@@ -466,35 +712,39 @@ public partial class MainWindow : Window
         {
             bool stop = ConfirmDialog.Show(this, "업데이트를 중단할까요?",
                 "플래시를 이미 지우기 시작했습니다. 지금 중단하면 장치에 펌웨어가 없는 상태로 남습니다. " +
-                "케이블을 연결한 채로 다시 업데이트하면 복구됩니다.",
+                "케이블과 부트 점퍼를 그대로 두고 다시 업데이트하면 복구됩니다.",
                 "업데이트 중단", "계속 진행");
             if (!stop) return;
         }
         _cts.Cancel();
         StartButton.IsEnabled = false;
-        StartButton.Content = "취소하는 중…";
+        SetButton("취소하는 중…");
     }
 
     // ───────────── 진행 표시 ─────────────
 
     private void OnProgress(UpdateProgress p)
     {
+        if (!_running) return;
         foreach (StepItem s in _steps)
         {
             if (s.Stage < p.Stage) s.Complete(p.Elapsed);
             else if (s.Stage == p.Stage) s.Start(p.Elapsed);
         }
-        Bar.IsIndeterminate = p.Stage == UpdateStage.WaitDevice;
+        bool waiting = p.Stage == UpdateStage.WaitDevice;
+        Bar.IsIndeterminate = waiting;
         Bar.Value = p.Overall;
-        SetMetrics(("진행", p.Stage == UpdateStage.WaitDevice ? "–" : $"{p.Overall * 100:0}%"),
-                   ("경과 / 남은 시간", p.Remaining is TimeSpan rem
+        TaskbarItemInfo.ProgressState = waiting ? TaskbarItemProgressState.Indeterminate : TaskbarItemProgressState.Normal;
+        TaskbarItemInfo.ProgressValue = p.Overall;
+        SetMetrics(("진행", waiting ? "–" : $"{p.Overall * 100:0}%"),
+                   ("경과 / 남은 시간", p.Remaining is TimeSpan rem && !waiting
                        ? $"{p.Elapsed.TotalSeconds:0}초 / 약 {Math.Ceiling(rem.TotalSeconds):0}초"
                        : $"{p.Elapsed.TotalSeconds:0}초"),
                    ("통신 속도", $"{p.Baud:N0} bps"));
-        if (p.Stage == UpdateStage.WaitDevice)
-            SetState("⏻", "장치 전원을 켜세요", "케이블을 꽂은 상태에서 전원을 켜면 자동으로 시작합니다. " + p.Message, null);
+        if (waiting)
+            SetState(IcoPower, "부트 점퍼를 꽂고 장치 전원을 켜세요", p.Message, null);
         else
-            SetState("⟳", StageName(p.Stage), p.Message, null);
+            SetState(IcoSync, StageName(p.Stage), p.Message, null);
     }
 
     private void SetMetrics((string Label, string Value) a, (string Label, string Value) b, (string Label, string Value) c)
@@ -506,26 +756,45 @@ public partial class MainWindow : Window
 
     private void SetIdle()
     {
-        if (_running) return;
+        if (_running || _loading) return;
+        _idleGen++;
+        _lastFailed = false;
         SetIdleControls();
         foreach (StepItem s in _steps) s.Reset();
         Bar.IsIndeterminate = false;
         Bar.Value = 0;
+        MetricsPanel.Opacity = 1;
+        TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
 
         if (_image == null)
-            SetState("○", "펌웨어 파일을 선택하세요", "왼쪽 바꾸기 버튼이나 최근 파일에서 고르거나, 창에 끌어다 놓으세요.", null);
+            SetState(IcoOpen, "펌웨어 .out 파일을 고르세요", "아래 버튼(Ctrl+O)이나 최근 파일에서 고르거나, .out 파일 또는 CCS 프로젝트 폴더를 창에 끌어다 놓으세요.", null);
         else if (!_imageOk)
-            SetState("✕", "이 파일은 쓸 수 없습니다", "왼쪽 검사 결과를 확인하세요.", "SystemFillColorCriticalBrush");
+            SetState(IcoError, "이 파일은 쓸 수 없습니다", "왼쪽 검사 결과를 확인하세요.", "SystemFillColorCriticalBrush");
         else if (PortBox.SelectedItem == null)
-            SetState("!", "COM 포트가 없습니다", "USB-시리얼 변환기를 꽂고 ↻를 누르세요.", "SystemFillColorCautionBrush");
+            SetState(IcoWarn, "COM 포트가 없습니다", "USB-시리얼 변환기를 꽂으면 자동으로 찾습니다.", "SystemFillColorCautionBrush");
         else
-            SetState("●", "준비됨", "케이블을 꽂고 시작을 누른 뒤 장치 전원을 켜세요.", null);
+            SetState(IcoReady, "준비됨", "① 케이블 연결  ② 부트 점퍼 꽂기  ③ 업데이트 시작(F5)  ④ 장치 전원 켜기", null);
 
-        SetMetrics(("예상 시간", EstimateText()), ("통신 속도", $"{_baud:N0} bps"), ("지난 결과", LastResultText()));
+        UpdateMetricsIdleSide();
+        FilePath.Text = _image == null ? ".out 파일. 창 아무 곳에나 끌어다 놓아도 됩니다." : FilePath.Text;
         BaudHint.Text = _baud > 115200
             ? $"통신 속도 {_baud:N0} bps · 보드 트랜시버가 지원해야 합니다 (안 되면 115,200으로 자동 하향). 설정 메뉴에서 변경"
             : $"통신 속도 {_baud:N0} bps · 설정 메뉴에서 변경";
         UpdateStatusBar();
+    }
+
+    /// <summary>대기 화면 지표: 예상 시간 · 오늘 실적 · 통신 속도 (통신 속도는 항상 셋째 칸)</summary>
+    private void UpdateMetricsIdleSide()
+    {
+        var (ok, fail) = AppLog.Today();
+        string today = ok + fail == 0 ? "–" : fail == 0 ? $"성공 {ok}" : $"성공 {ok} · 실패 {fail}";
+        if (_lastFailed)
+        {
+            M2Label.Text = "오늘";
+            M2.Text = today;
+            return;
+        }
+        SetMetrics(("예상 시간", EstimateText()), ("오늘", today), ("통신 속도", $"{_baud:N0} bps"));
     }
 
     private string EstimateText()
@@ -542,41 +811,63 @@ public partial class MainWindow : Window
         }
     }
 
-    private string LastResultText()
-    {
-        string[] p = _settings.Get("LastResult", "").Split('|');
-        if (p.Length < 3) return "–";
-        return p[0] == "ok" ? $"✓ {p[1]}초" : "✕ 실패";
-    }
-
     private void UpdateStatusBar()
     {
-        string port = PortBox.SelectedItem as string ?? "포트 없음";
-        StatusLeft.Text = $"{port} · {_baud:N0} bps · 크리스탈 {_oscMHz:0.###} MHz · ROM {_romBaud:N0} bps" + (_eraseAll ? "" : " · 사용 섹터만 지움");
+        if (_toastTimer?.IsEnabled == true) return;
+        string port = SelectedPort ?? "포트 없음";
+        StatusLeft.Text = $"{port} · {_baud:N0} bps · 크리스탈 {_oscMHz:0.###} MHz · ROM {_romBaud:N0} bps" +
+                          (_eraseAll ? "" : " · 사용 섹터만 지움") + (_autoNext ? " · 다음 장치 자동 대기" : "");
         StatusRight.Text = $"v{Updater.VersionText} · {Updater.ChannelName}";
+    }
+
+    /// <summary>상태 막대에 3초 동안 짧은 알림</summary>
+    private void ShowToast(string text)
+    {
+        _toastTimer ??= NewTimer(3000, UpdateStatusBar);
+        _toastTimer.Stop();
+        StatusLeft.Text = text;
+        _toastTimer.Start();
     }
 
     private void SetIdleControls()
     {
         bool ready = _image != null && _imageOk && PortBox.SelectedItem != null;
-        StartButton.IsEnabled = ready;
-        StartButton.Content = "업데이트 시작";
-        FooterText.Text = "F5 시작 · Esc 취소";
-        OpenButton.IsEnabled = true;
+        if (_image == null)
+        {
+            StartButton.IsEnabled = true;
+            SetButton("펌웨어 열기… (Ctrl+O)");
+        }
+        else
+        {
+            StartButton.IsEnabled = ready;
+            SetButton(_lastFailed ? "다시 시도 (F5)" : "업데이트 시작 (F5)");
+        }
+        OpenButton.Content = _image == null ? "열기…" : "바꾸기…";
         RecentList.IsEnabled = true;
         ConnectionPanel.IsEnabled = true;
-        SyncBaudMenu();
+        UpdateFooter();
+        SyncMenus();
     }
+
+    private void UpdateFooter() =>
+        FooterText.Text = _running ? "Esc 취소" : _image == null ? "Ctrl+O 열기 · F6 영역 이동" : "F5 시작 · Esc 취소 · F6 영역 이동";
 
     private void SetRunningUi()
     {
         StartButton.IsEnabled = true;
-        StartButton.Content = "취소";
-        FooterText.Text = "Esc 취소";
-        OpenButton.IsEnabled = false;
+        SetButton("취소 (Esc)");
+        UpdateFooter();
         RecentList.IsEnabled = false;
         ConnectionPanel.IsEnabled = false;
-        SyncBaudMenu();
+        MetricsPanel.Opacity = 1;
+        SyncMenus();
+    }
+
+    private void SetButton(string text)
+    {
+        if (StartButton.Content as string == text) return;
+        StartButton.Content = text;
+        _buttonChangedAt = DateTime.UtcNow;
     }
 
     private void ShowResult(bool ok, string title, string detail)
@@ -584,17 +875,31 @@ public partial class MainWindow : Window
         if (ok)
         {
             foreach (StepItem s in _steps) s.Complete(null);
+            Bar.IsIndeterminate = false;
             Bar.Value = 1;
             M1Label.Text = "진행";
             M1.Text = "100%";
-            SetState("✓", title, detail, "SystemFillColorSuccessBrush");
+            TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Normal;
+            TaskbarItemInfo.ProgressValue = 1;
+            SetState(IcoOk, title, detail, "SystemFillColorSuccessBrush");
         }
         else
         {
+            _lastFailed = true;
             foreach (StepItem s in _steps) s.FailIfActive();
             Bar.IsIndeterminate = false;
-            SetState("✕", title, detail, "SystemFillColorCriticalBrush");
+            MetricsPanel.Opacity = 0.5;     // 멈춘 시점의 값: 정상 값처럼 보이지 않게
+            TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Error;
+            SetState(title.StartsWith("취소", StringComparison.Ordinal) ? IcoCancel : IcoError, title, detail, "SystemFillColorCriticalBrush");
         }
+    }
+
+    /// <summary>시작 전 문제 · 파일 오류 등: 무엇 · 해결법을 상태 영역에 (모달 창 없이)</summary>
+    private void ShowNotice(string title, string message, string fix)
+    {
+        if (_running) return;
+        SetIdle();
+        SetState(IcoWarn, title, string.IsNullOrEmpty(fix) ? message : $"{message}\n{fix}", "SystemFillColorCautionBrush");
     }
 
     private void SetState(string icon, string title, string detail, string? brushKey)
@@ -602,21 +907,47 @@ public partial class MainWindow : Window
         StateIcon.Text = icon;
         StateText.Text = title;
         StateDetail.Text = detail;
+        StateDetail.Visibility = detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (brushKey != null) StateIcon.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
-        else StateIcon.ClearValue(TextBlock.ForegroundProperty);
+        else StateIcon.SetResourceReference(TextBlock.ForegroundProperty, "AccentFillColorDefaultBrush");
     }
 
-    private void ShowError(string title, string message, string fix)
+    /// <summary>끝났을 때: 소리 · 작업 표시줄 깜빡임 (기사가 장치를 보고 있어도 알 수 있게)</summary>
+    private void Notify(bool ok)
     {
-        MessageBox.Show(this, string.IsNullOrEmpty(fix) ? message : $"{message}\n\n{fix}", title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (ok) System.Media.SystemSounds.Asterisk.Play();
+        else System.Media.SystemSounds.Hand.Play();
+        if (IsActive) return;
+        var info = new FLASHWINFO
+        {
+            cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(),
+            hwnd = new WindowInteropHelper(this).Handle,
+            dwFlags = 0x3 | 0xC,     // FLASHW_ALL | FLASHW_TIMERNOFG
+            uCount = 5,
+        };
+        FlashWindowEx(ref info);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FLASHWINFO
+    {
+        public uint cbSize;
+        public IntPtr hwnd;
+        public uint dwFlags;
+        public uint uCount;
+        public uint dwTimeout;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
 
     internal static string StageName(UpdateStage s) => s switch
     {
         UpdateStage.WaitDevice => "장치 연결",
         UpdateStage.LoadStage1 => "1단 로더",
         UpdateStage.SwitchBaud => "고속 전환",
-        UpdateStage.LoadKernel => "플래시 커널",
+        UpdateStage.LoadKernel => "커널",
         UpdateStage.Erase => "지우기",
         UpdateStage.Program => "쓰기",
         UpdateStage.Verify => "검증",
@@ -628,74 +959,198 @@ public partial class MainWindow : Window
 
     private void AddLog(LogLevel level, string message)
     {
-        _log.Add(new LogLine(DateTime.Now, level, message));
+        var line = new LogLine(DateTime.Now, level, message);
+        AppLog.Write(line.At, level, message);
+        bool atEnd = IsScrolledToEnd(LogList);
+        _log.Add(line);
         if (_log.Count > 5000) _log.RemoveAt(0);
-        LogList.ScrollIntoView(_log[^1]);
+        // 끝 따라가기: 사용자가 위로 올려 읽는 중이면 따라가지 않음
+        if (atEnd) LogList.ScrollIntoView(line);
     }
 
-    private void OnCopyLog(object sender, RoutedEventArgs e) => CopyLog();
+    private static bool IsScrolledToEnd(DependencyObject list)
+    {
+        ScrollViewer? sv = FindChild<ScrollViewer>(list);
+        return sv == null || sv.ScrollableHeight <= 0 || sv.VerticalOffset >= sv.ScrollableHeight - 1;
+    }
 
-    private void CopyLog()
+    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject c = VisualTreeHelper.GetChild(parent, i);
+            if (c is T t) return t;
+            if (FindChild<T>(c) is T found) return found;
+        }
+        return null;
+    }
+
+    private void OnCopyLog(object sender, RoutedEventArgs e) => CopyLog(_log);
+
+    private void CopyLog(IEnumerable<LogLine> lines)
     {
         var sb = new StringBuilder();
-        foreach (LogLine l in _log) sb.AppendLine($"{l.At:yyyy-MM-dd HH:mm:ss.fff} {l.LevelText} {l.Message}");
+        int n = 0;
+        foreach (LogLine l in lines)
+        {
+            sb.AppendLine($"{l.At:yyyy-MM-dd HH:mm:ss.fff} {l.LevelText} {l.Message}");
+            n++;
+        }
         try
         {
             Clipboard.SetText(sb.ToString());
+            ShowToast($"기록 {n}줄을 복사했습니다");
         }
-        catch (System.Runtime.InteropServices.COMException)
+        catch (COMException)
         {
-            // 클립보드 사용 중
+            ShowToast("클립보드를 다른 프로그램이 쓰고 있습니다. 잠시 뒤 다시 복사하세요.");
         }
     }
 
-    /// <summary>기록 전체 보기 (Ctrl+L): 크게 보고 복사</summary>
+    /// <summary>기록 전체 보기 (Ctrl+L): 레벨 필터 · 검색 · 끝 따라가기. 한 창만 띄움</summary>
     private void OnShowLog(object sender, ExecutedRoutedEventArgs e)
     {
+        if (_logWindow != null)
+        {
+            if (_logWindow.WindowState == WindowState.Minimized) _logWindow.WindowState = WindowState.Normal;
+            _logWindow.Activate();
+            return;
+        }
         var w = new Window
         {
             Owner = this, Title = "기록", Width = 800, Height = 560, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            FontFamily = FontFamily, FontSize = 14,
+            FontFamily = FontFamily, FontSize = 14, UseLayoutRounding = true,
         };
+        var view = new CollectionViewSource { Source = _log }.View;
         var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var top = new Grid { Margin = new Thickness(12, 12, 12, 8) };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var level = new ComboBox { MinHeight = 40, Width = 140, Margin = new Thickness(0, 0, 8, 0), ToolTip = "레벨" };
+        level.Items.Add("전체");
+        level.Items.Add("주의 이상");
+        level.Items.Add("오류만");
+        level.SelectedIndex = 0;
+        var search = new TextBox { MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "검색 (Ctrl+F)" };
+        Grid.SetColumn(search, 1);
+        top.Children.Add(level);
+        top.Children.Add(search);
+        grid.Children.Add(top);
+
         var list = new ListBox
         {
-            ItemsSource = _log, BorderThickness = new Thickness(0), Padding = new Thickness(12),
+            ItemsSource = view, BorderThickness = new Thickness(0), Padding = new Thickness(12),
             ItemTemplate = (DataTemplate)Application.Current.FindResource("LogLineTemplate"),
         };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        Grid.SetRow(list, 1);
         grid.Children.Add(list);
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12) };
-        var copy = new Button { Content = "전체 복사", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 0) };
-        copy.Click += (_, _) => CopyLog();
-        var close = new Button { Content = "닫기", Padding = new Thickness(16, 6, 16, 6), IsCancel = true };
+
+        view.Filter = o =>
+        {
+            if (o is not LogLine l) return false;
+            if (level.SelectedIndex == 1 && l.Level == LogLevel.Info) return false;
+            if (level.SelectedIndex == 2 && l.Level != LogLevel.Error) return false;
+            string q = search.Text.Trim();
+            return q.Length == 0 || l.Message.Contains(q, StringComparison.OrdinalIgnoreCase);
+        };
+        level.SelectionChanged += (_, _) => view.Refresh();
+        search.TextChanged += (_, _) => view.Refresh();
+
+        var bar = new Grid { Margin = new Thickness(12) };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var follow = new CheckBox { Content = "끝 따라가기", IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
+        bar.Children.Add(follow);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        Grid.SetColumn(buttons, 1);
+        var copy = new Button { Content = "보이는 기록 복사", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0) };
+        copy.Click += (_, _) => CopyLog(view.Cast<LogLine>());
+        var folder = new Button { Content = "기록 폴더", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0) };
+        folder.Click += (_, _) => OpenFolder(AppLog.Folder);
+        var close = new Button { Content = "닫기", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), IsCancel = true };
         close.Click += (_, _) => w.Close();
-        bar.Children.Add(copy);
-        bar.Children.Add(close);
-        Grid.SetRow(bar, 1);
+        buttons.Children.Add(copy);
+        buttons.Children.Add(folder);
+        buttons.Children.Add(close);
+        bar.Children.Add(buttons);
+        Grid.SetRow(bar, 2);
         grid.Children.Add(bar);
         w.Content = grid;
-        if (_log.Count > 0) w.Loaded += (_, _) => list.ScrollIntoView(_log[^1]);
+
+        // 새 줄이 오면 끝으로. 위로 스크롤하면 자동으로 따라가기를 끔
+        void OnNew(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs a)
+        {
+            if (follow.IsChecked == true && !list.Items.IsEmpty) list.ScrollIntoView(list.Items[^1]);
+        }
+        _log.CollectionChanged += OnNew;
+        list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, a) =>
+        {
+            if (a.VerticalChange < 0 && a.ExtentHeightChange == 0) follow.IsChecked = false;
+        }));
+        follow.Checked += (_, _) => { if (!list.Items.IsEmpty) list.ScrollIntoView(list.Items[^1]); };
+        w.InputBindings.Add(new KeyBinding(new RelayCommand(() => search.Focus()), Key.F, ModifierKeys.Control));
+        w.Loaded += (_, _) => { if (!list.Items.IsEmpty) list.ScrollIntoView(list.Items[^1]); };
+        w.Closed += (_, _) =>
+        {
+            _log.CollectionChanged -= OnNew;
+            _logWindow = null;
+        };
+        _logWindow = w;
         w.Show();
     }
 
-    // ───────────── 창 ─────────────
+    // ───────────── 창 · 키보드 ─────────────
 
+    /// <summary>크기만 먼저 (Show 전), 위치 · 최대화는 핸들이 생긴 뒤. 모두 작업 영역 안으로</summary>
     private void RestoreWindow()
     {
-        if (double.TryParse(_settings.Get("WinW", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out double w) &&
-            double.TryParse(_settings.Get("WinH", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out double h))
+        Rect wa = SystemParameters.WorkArea;
+        double w = _settings.GetDouble("WinW", Width), h = _settings.GetDouble("WinH", Height);
+        MinHeight = Math.Min(MinHeight, wa.Height);
+        MinWidth = Math.Min(MinWidth, wa.Width);
+        Width = Math.Clamp(w, MinWidth, wa.Width);
+        Height = Math.Clamp(h, MinHeight, wa.Height);
+    }
+
+    private void RestorePlacement()
+    {
+        double left = _settings.GetDouble("WinX", double.NaN), top = _settings.GetDouble("WinY", double.NaN);
+        if (!double.IsNaN(left) && !double.IsNaN(top))
         {
-            Width = Math.Max(MinWidth, w);
-            Height = Math.Max(MinHeight, h);
+            // 저장된 위치가 지금 모니터 구성 밖이면 가운데 그대로
+            var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                                  SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            if (screen.Contains(new Point(left + 64, top + 16)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = left;
+                Top = top;
+            }
         }
+        if (_settings.GetBool("WinMax", false)) WindowState = WindowState.Maximized;
+    }
+
+    private void SavePlacement()
+    {
+        Rect r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (r.IsEmpty) return;
+        _settings.Set("WinX", r.Left);
+        _settings.Set("WinY", r.Top);
+        _settings.Set("WinW", r.Width);
+        _settings.Set("WinH", r.Height);
+        _settings.Set("WinMax", WindowState == WindowState.Maximized);
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        bool abort = false;
         if (_running)
         {
             bool stop = ConfirmDialog.Show(this, "업데이트 중입니다",
@@ -707,14 +1162,13 @@ public partial class MainWindow : Window
                 return;
             }
             _cts?.Cancel();
+            abort = true;
         }
-        if (WindowState == WindowState.Normal)
-        {
-            _settings.Set("WinW", Width);
-            _settings.Set("WinH", Height);
-        }
+        SavePlacement();
         _settings.Save();
-        ApplyUpdateOnClose();
+        _logWindow?.Close();
+        // 업데이트를 중단하며 닫을 때는 프로그램 교체를 하지 않음 (다음에 정상 종료할 때 적용)
+        if (!abort) ApplyUpdateOnClose();
         base.OnClosing(e);
     }
 
@@ -725,7 +1179,35 @@ public partial class MainWindow : Window
             ShowAbout();
             e.Handled = true;
         }
+        else if (e.Key == Key.F6)
+        {
+            MovePane(back: (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+            e.Handled = true;
+        }
         base.OnKeyDown(e);
+    }
+
+    /// <summary>F6 / Shift+F6: 왼쪽(파일 · 포트) → 시작 버튼 → 기록 순서로 영역 이동</summary>
+    private void MovePane(bool back)
+    {
+        UIElement[] panes = [OpenButton.IsEnabled ? OpenButton : PortBox, StartButton, LogList];
+        var focused = Keyboard.FocusedElement as DependencyObject;
+        int cur = Array.FindIndex(panes, p => focused != null && (p == focused || p.IsAncestorOf(focused)));
+        if (cur < 0 && focused != null && LeftPane.IsAncestorOf(focused)) cur = 0;
+        int next = ((cur < 0 ? (back ? 0 : -1) : cur) + (back ? -1 : 1) + panes.Length) % panes.Length;
+        if (panes[next] is ListBox lb && !lb.Items.IsEmpty)
+        {
+            lb.SelectedIndex = lb.Items.Count - 1;
+            (lb.ItemContainerGenerator.ContainerFromIndex(lb.SelectedIndex) as UIElement ?? lb).Focus();
+        }
+        else panes[next].Focus();
+    }
+
+    private DispatcherTimer NewTimer(int ms, Action tick)
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+        t.Tick += (_, _) => { t.Stop(); tick(); };
+        return t;
     }
 
     private sealed class NullLink : ISerialLink
@@ -740,87 +1222,66 @@ public partial class MainWindow : Window
     }
 }
 
+internal sealed class RelayCommand(Action run) : ICommand
+{
+    public event EventHandler? CanExecuteChanged { add { } remove { } }
+    public bool CanExecute(object? parameter) => true;
+    public void Execute(object? parameter) => run();
+}
+
 public sealed record RecentItem(string Path)
 {
     public string Name => System.IO.Path.GetFileName(Path);
     public string When => File.Exists(Path) ? File.GetLastWriteTime(Path).ToString("MM-dd") : "없음";
 }
 
-public sealed record IssueItem(string Icon, string Text, string BrushKey)
-{
-    public Brush? Brush => Application.Current.TryFindResource(BrushKey) as Brush;
-}
+/// <summary>검사 결과 한 줄. Kind: Ok · Warn · Error (색은 XAML DataTrigger)</summary>
+public sealed record IssueItem(string Icon, string Text, string Kind);
 
 public sealed record LogLine(DateTime At, LogLevel Level, string Message)
 {
     public string Time => At.ToString("HH:mm:ss");
-    public string LevelText => Level switch { LogLevel.Warn => "! 주의", LogLevel.Error => "✕ 오류", _ => "정보" };
-    public Brush? Brush => Level switch
-    {
-        LogLevel.Warn => Application.Current.TryFindResource("SystemFillColorCautionBrush") as Brush,
-        LogLevel.Error => Application.Current.TryFindResource("SystemFillColorCriticalBrush") as Brush,
-        _ => Application.Current.TryFindResource("TextFillColorSecondaryBrush") as Brush,
-    };
+    public string LevelText => Level switch { LogLevel.Warn => "주의", LogLevel.Error => "오류", _ => "정보" };
 }
 
-/// <summary>단계 표시 (대기 ○ · 진행 ⟳ · 완료 ✓ · 실패 ✕)</summary>
+/// <summary>단계 표시. State(Pending · Active · Done · Failed)에 따라 XAML이 색을 고름</summary>
 public sealed class StepItem(UpdateStage stage, string name) : INotifyPropertyChanged
 {
-    private enum S { Pending, Active, Done, Failed }
+    public enum StepState { Pending, Active, Done, Failed }
 
-    private S _state;
     private TimeSpan _start;
     private TimeSpan? _took;
 
     public UpdateStage Stage { get; } = stage;
     public string Name { get; } = name;
+    public StepState State { get; private set; }
 
-    public string Icon => _state switch { S.Done => "✓", S.Active => "⟳", S.Failed => "✕", _ => "○" };
-    public string TimeText => _took is TimeSpan t ? $"{t.TotalSeconds:0.0}초" : _state == S.Active ? "진행 중" : "";
+    public string Icon => State switch { StepState.Done => "\uE73E", StepState.Active => "\uE895", StepState.Failed => "\uE711", _ => "\uEA3A" };
+    public string TimeText => _took is TimeSpan t ? $"{t.TotalSeconds:0.0}초" : State == StepState.Active ? "진행 중" : "";
 
-    public Brush? IconBrush => Find(_state switch
-    {
-        S.Done => "SystemFillColorSuccessBrush",
-        S.Failed => "SystemFillColorCriticalBrush",
-        S.Active => "AccentFillColorDefaultBrush",
-        _ => "TextFillColorDisabledBrush",
-    });
-
-    public Brush? TextBrush => Find(_state == S.Pending ? "TextFillColorSecondaryBrush" : "TextFillColorPrimaryBrush");
-
-    public Brush? BarBrush => Find(_state switch
-    {
-        S.Done => "TextFillColorSecondaryBrush",
-        S.Active => "AccentFillColorDefaultBrush",
-        S.Failed => "SystemFillColorCriticalBrush",
-        _ => "ControlStrokeColorDefaultBrush",
-    });
-
-    private static Brush? Find(string key) => Application.Current.TryFindResource(key) as Brush;
-
-    public void Reset() => Set(S.Pending, null);
+    public void Reset() => Set(StepState.Pending, null);
 
     public void Start(TimeSpan at)
     {
-        if (_state == S.Active) return;
+        if (State == StepState.Active) return;
         _start = at;
-        Set(S.Active, null);
+        Set(StepState.Active, null);
     }
 
     public void Complete(TimeSpan? at)
     {
-        if (_state == S.Done) return;
-        Set(S.Done, at is TimeSpan t && _state == S.Active ? t - _start : _took);
+        if (State == StepState.Done) return;
+        Set(StepState.Done, at is TimeSpan t && State == StepState.Active ? t - _start : _took);
     }
 
     public void FailIfActive()
     {
-        if (_state == S.Active) Set(S.Failed, null);
+        if (State == StepState.Active) Set(StepState.Failed, null);
     }
 
-    private void Set(S s, TimeSpan? took)
+    private void Set(StepState s, TimeSpan? took)
     {
-        _state = s;
+        State = s;
         _took = took;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }

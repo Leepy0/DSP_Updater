@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DspUpdater</RootNamespace>
     <AssemblyName>DspUpdater</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>DSP Updater</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
@@ -26,6 +26,10 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\firmware\bin\stage1.bin" LogicalName="Loaders.stage1.bin" Condition="Exists('..\..\firmware\bin\stage1.bin')" />
     <EmbeddedResource Include="..\..\firmware\bin\kernel.bin" LogicalName="Loaders.kernel.bin" Condition="Exists('..\..\firmware\bin\kernel.bin')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

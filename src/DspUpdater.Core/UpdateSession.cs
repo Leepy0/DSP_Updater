@@ -33,7 +33,11 @@ public sealed record UpdateProgress(UpdateStage Stage, double Overall, double St
                                     TimeSpan Elapsed, TimeSpan? Remaining);
 
 public sealed record UpdateResult(TimeSpan Elapsed, int Baud, int Retries, uint Crc32, int WordsProgrammed,
-                                  IReadOnlyDictionary<UpdateStage, TimeSpan> StageTimes);
+                                  IReadOnlyDictionary<UpdateStage, TimeSpan> StageTimes, int RequestedBaud = 0)
+{
+    /// <summary>목표 보율을 못 쓰고 안전 보율로 내려갔는지</summary>
+    public bool BaudFellBack => RequestedBaud > Baud;
+}
 
 /// <summary>1단 로더 · 플래시 커널 부트 테이블 묶음</summary>
 public sealed record LoaderSet(BootTable Stage1, BootTable Kernel, string Source)
@@ -80,6 +84,9 @@ public sealed class UpdateSession
 
     public int CurrentBaud => _link.BaudRate;
 
+    /// <summary>지금(또는 실패한) 단계</summary>
+    public UpdateStage Stage => _stage;
+
     public UpdateResult Run(CancellationToken ct)
     {
         _sw.Restart();
@@ -100,26 +107,41 @@ public sealed class UpdateSession
         Begin(UpdateStage.Done, "완료");
         Report(1, "업데이트 완료");
         Log(LogLevel.Info, $"완료: {_sw.Elapsed.TotalSeconds:0.0}초, {_link.BaudRate} bps, 재전송 {_dev.Retries}회, CRC32 0x{_image.Crc32:X8}");
-        return new UpdateResult(_sw.Elapsed, _link.BaudRate, _dev.Retries, _image.Crc32, programmed, _stageTimes);
+        return new UpdateResult(_sw.Elapsed, _link.BaudRate, _dev.Retries, _image.Crc32, programmed, _stageTimes, _opt.TargetBaud);
     }
 
     // ───────────── 0. 장치 대기 (자동 보율 맞춤) ─────────────
 
     private void WaitDevice(CancellationToken ct)
     {
-        Begin(UpdateStage.WaitDevice, "장치 전원을 켜세요 (케이블 연결 상태)");
+        Begin(UpdateStage.WaitDevice, "부트 점퍼를 꽂은 채로 장치 전원을 켜세요");
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
+        int noise = 0;              // 'A'가 아닌 응답 바이트 수: 장치는 켜졌지만 SCI 부트가 아님
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (sw.Elapsed.TotalSeconds > _opt.WaitDeviceSeconds)
-                throw new LinkException($"{_opt.WaitDeviceSeconds}초 동안 장치가 응답하지 않았습니다. 케이블 · 부트 점퍼 · COM 포트를 확인하고 장치 전원을 다시 켜세요.");
+            double t = sw.Elapsed.TotalSeconds;
+            if (t > _opt.WaitDeviceSeconds)
+            {
+                if (noise > 0)
+                    throw new LinkException("장치가 응답했지만 SCI 부트 모드가 아닙니다.",
+                        "부트 점퍼를 꽂고 장치 전원을 껐다 켠 뒤 다시 시도하세요. 앱 펌웨어가 이 포트로 데이터를 보내고 있을 수 있습니다.");
+                throw new LinkException($"{_opt.WaitDeviceSeconds}초 동안 장치 응답이 없습니다.",
+                    "COM 포트가 맞는지, 케이블이 꽂혔는지, 장치 전원이 켜졌는지 확인하고 다시 시도하세요.");
+            }
             _link.DiscardInput();
             _link.Write(new[] { (byte)'A' });
             int b = _link.ReadByte(150);
             if (b == 'A') break;
-            Report(0, $"장치 기다리는 중… {sw.Elapsed.TotalSeconds:0}초");
+            if (b >= 0) noise++;
+            int left = (int)Math.Ceiling(_opt.WaitDeviceSeconds - t);
+            string hint = noise >= 3
+                ? "장치가 응답하지만 부트 모드가 아닙니다. 부트 점퍼를 확인하고 전원을 다시 켜세요."
+                : t >= 10
+                    ? "응답이 없습니다. COM 포트 · 케이블 · 전원을 확인하세요."
+                    : "케이블 연결 · 부트 점퍼를 확인하고 장치 전원을 켜세요.";
+            Report(0, $"{hint} (남은 {left}초)");
         }
         Thread.Sleep(5);
         _link.DiscardInput();

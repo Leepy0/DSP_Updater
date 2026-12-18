@@ -76,6 +76,37 @@ public class ImageTests
     }
 
     [Fact]
+    public void CoffOut_LoadsFlashSectionsAndSkipsRamBssDsect()
+    {
+        byte[] coff = ObjectFile.BuildCoff(new (string, uint, ushort[], uint)[]
+        {
+            (".text", 0x3E8000, new ushort[] { 0x1111, 0x2222, 0x3333 }, 0x20),
+            ("codestart", 0x3F7FF6, new ushort[] { 0x007E, 0x8000 }, 0x20),
+            (".ebss", 0x8000, new ushort[16], 0x80),                     // BSS: 데이터 없음
+            (".reset", 0x3FFFC0, new ushort[] { 0, 0 }, 0x01),            // DSECT
+            ("ramdata", 0x9000, new ushort[] { 0xAAAA }, 0x40),           // 플래시 밖 → 건너뜀
+            ("csm_rsvd", 0x3F7F80, new ushort[] { 0, 0 }, 0x40),
+        }, 0x3F7FF6);
+        FirmwareImage img = FirmwareImage.FromBytes(coff, "app.out");
+        Assert.Equal(ImageFormat.CoffOut, img.Format);
+        Assert.Equal((ushort)0x2222, img.WordAt(0x3E8001));
+        Assert.Equal((ushort)0x007E, img.WordAt(0x3F7FF6));
+        Assert.Null(img.WordAt(0x9000));
+        Assert.Null(img.WordAt(0x3FFFC0));
+        Assert.Single(img.Skipped);
+        Assert.Equal(3 + 2 + 2, img.WordCount);
+        Assert.DoesNotContain(img.Validate(), i => i.IsError);
+    }
+
+    [Fact]
+    public void CoffOut_RejectsOtherTarget()
+    {
+        byte[] coff = ObjectFile.BuildCoff(new (string, uint, ushort[], uint)[] { (".text", 0x3E8000, new ushort[] { 1 }, 0x20) }, 0);
+        coff[20] = 0x99;   // C6000
+        Assert.Throws<InvalidDataException>(() => FirmwareImage.FromBytes(coff));
+    }
+
+    [Fact]
     public void Validate_RejectsCsmZeroAndMissingEntry()
     {
         var words = new SortedDictionary<uint, ushort> { [0x3E8000] = 1, [0x3F7FF8] = 0 };
