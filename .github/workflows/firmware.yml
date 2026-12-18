@@ -1,0 +1,22 @@
+name: firmware
+# 1단 로더 · 플래시 커널 빌드 (TI C2000 컴파일러 + F280x Flash API를 ti.com에서 받음)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download TI packages
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+          mkdir -p $RUNNER_TEMP/ti && cd $RUNNER_TEMP/ti
+          for n in sprc193 sprc191; do
+            curl -sSL -A "$UA" -o $n.zip -w "$n %{http_code} %{content_type} %{size_download} %{url_effective}\n" "https://www.ti.com/lit/zip/$n" || true
+            file $n.zip
+            unzip -l $n.zip | head -80 || true
+          done
+          curl -sSL -A "$UA" -o cgt.bin -w "cgt %{http_code} %{size_download}\n" \
+            "https://software-dl.ti.com/codegen/esd/cgt_public_sw/C2000/22.6.1.LTS/ti_cgt_c2000_22.6.1.LTS_linux-x64_installer.bin" || true
+          file cgt.bin
+          ls -la
