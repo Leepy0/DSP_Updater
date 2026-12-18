@@ -83,16 +83,75 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog(this) == true) LoadImage(dlg.FileName, quiet: false);
     }
 
+    private static readonly string[] FirmwareExtensions = [".bin", ".txt", ".hex", ".a00", ".a0", ".i00", ".i0"];
+
+    private enum DropKind { None, Ok, Unknown, Busy, Folder }
+
+    /// <summary>끌어온 항목 중 열 파일과 상태를 고른다. 여러 개면 펌웨어 확장자인 첫 파일.</summary>
+    private (DropKind Kind, string? Path, int Count) InspectDrop(IDataObject data)
+    {
+        if (!data.GetDataPresent(DataFormats.FileDrop) || data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } items)
+            return (DropKind.None, null, 0);
+        if (_running) return (DropKind.Busy, null, items.Length);
+        var files = items.Where(File.Exists).ToArray();
+        if (files.Length == 0) return (DropKind.Folder, null, items.Length);
+        string? known = files.FirstOrDefault(f => FirmwareExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()));
+        return known != null ? (DropKind.Ok, known, items.Length) : (DropKind.Unknown, files[0], items.Length);
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _dropHideTimer;
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = !_running && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        _dropHideTimer?.Stop();
+        var (kind, path, count) = InspectDrop(e.Data);
+        e.Effects = kind is DropKind.Ok or DropKind.Unknown ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+        if (kind == DropKind.None) { DropOverlay.Visibility = Visibility.Collapsed; return; }
+
+        bool ok = kind is DropKind.Ok or DropKind.Unknown;
+        string accent = ok ? "AccentFillColorDefaultBrush" : "SystemFillColorCriticalBrush";
+        DropFrame.SetResourceReference(Border.BorderBrushProperty, accent);
+        DropIcon.SetResourceReference(TextBlock.ForegroundProperty, accent);
+        DropIcon.Text = ok ? "\uE896" : "\uE733";
+        (DropTitle.Text, DropDetail.Text) = kind switch
+        {
+            DropKind.Ok => ($"놓으면 {Path.GetFileName(path)}을(를) 엽니다",
+                            count > 1 ? $"파일 {count}개 중 첫 펌웨어 파일만 엽니다." : "부트 테이블 또는 Intel HEX"),
+            DropKind.Unknown => ($"놓으면 {Path.GetFileName(path)}을(를) 열어 봅니다",
+                                 "펌웨어 확장자(.bin .txt .hex .a00)가 아닙니다. 내용으로 형식을 판별합니다."),
+            DropKind.Busy => ("업데이트 중에는 파일을 바꿀 수 없습니다", "끝나거나 취소(Esc)한 뒤에 다시 놓으세요."),
+            _ => ("폴더는 열 수 없습니다", "펌웨어 파일 하나를 끌어다 놓으세요."),
+        };
+        DropOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        // 자식 요소 사이를 지날 때도 Leave→Enter가 연달아 오므로 잠깐 기다렸다가 닫는다.
+        // (창 밖으로 나가거나 Esc로 끌기를 그만두면 Over가 다시 오지 않아 닫힌다.)
+        _dropHideTimer ??= CreateDropHideTimer();
+        _dropHideTimer.Stop();
+        _dropHideTimer.Start();
+        e.Handled = true;
+    }
+
+    private System.Windows.Threading.DispatcherTimer CreateDropHideTimer()
+    {
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        t.Tick += (_, _) => { t.Stop(); DropOverlay.Visibility = Visibility.Collapsed; };
+        return t;
     }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        if (_running || e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } files) return;
-        LoadImage(files[0], quiet: false);
+        _dropHideTimer?.Stop();
+        DropOverlay.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+        var (kind, path, _) = InspectDrop(e.Data);
+        if (kind is not (DropKind.Ok or DropKind.Unknown) || path == null) return;
+        Activate();
+        LoadImage(path, quiet: false);
     }
 
     private void OnRecentClick(object sender, RoutedEventArgs e)
@@ -136,7 +195,7 @@ public partial class MainWindow : Window
             _imageOk = false;
             FileContent.Visibility = Visibility.Collapsed;
             FileName.Text = "파일을 선택하세요";
-            FilePath.Text = "부트 테이블(.bin, .txt) 또는 Intel HEX. 창에 끌어다 놓아도 됩니다.";
+            FilePath.Text = "부트 테이블(.bin, .txt) 또는 Intel HEX. 창 아무 곳에나 끌어다 놓아도 됩니다.";
             if (!quiet)
             {
                 AddLog(LogLevel.Error, $"파일을 읽을 수 없습니다: {ex.Message}");

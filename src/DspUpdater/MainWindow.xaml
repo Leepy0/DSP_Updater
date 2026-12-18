@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DSP Updater" Width="1040" Height="720" MinWidth="880" MinHeight="600"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
-        AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver"
+        AllowDrop="True" PreviewDragEnter="OnDragOver" PreviewDragOver="OnDragOver" PreviewDragLeave="OnDragLeave" PreviewDrop="OnDrop"
         WindowStartupLocation="CenterScreen">
 
     <Window.InputBindings>
@@ -84,7 +84,7 @@
                         <StackPanel>
                             <TextBlock x:Name="FileName" Text="파일을 선택하세요" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
                             <TextBlock x:Name="FilePath" Style="{StaticResource Caption}" Margin="0,4,0,0"
-                                       Text="부트 테이블(.bin, .txt) 또는 Intel HEX. 창에 끌어다 놓아도 됩니다." />
+                                       Text="부트 테이블(.bin, .txt) 또는 Intel HEX. 창 아무 곳에나 끌어다 놓아도 됩니다." />
                         </StackPanel>
                         <Button x:Name="OpenButton" Grid.Column="1" Content="바꾸기…" Padding="12,6" Margin="8,0,0,0" VerticalAlignment="Top"
                                 Command="{x:Static ApplicationCommands.Open}" ToolTip="펌웨어 파일 선택 (Ctrl+O)" />
@@ -267,6 +267,23 @@
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="StatusLeft" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0" />
             <TextBlock x:Name="StatusRight" Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0" />
+        </Grid>
+
+        <!-- 끌어다 놓기 안내: 파일을 창 위로 끌고 오면 전체를 덮는다 -->
+        <Grid x:Name="DropOverlay" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False">
+            <Border Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.92" />
+            <Border x:Name="DropFrame" Margin="16" CornerRadius="8" BorderThickness="2"
+                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560">
+                    <TextBlock x:Name="DropIcon" Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="48" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+                    <TextBlock x:Name="DropTitle" Style="{StaticResource Title}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                               TextAlignment="Center" TextWrapping="Wrap" Text="놓으면 펌웨어를 엽니다" />
+                    <TextBlock x:Name="DropDetail" Style="{StaticResource Body}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                               TextAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </Window>
