@@ -18,6 +18,7 @@ PAGE 1:
 
 SECTIONS
 {
+    .reset      : > M1, PAGE = 1, TYPE = DSECT
     s1cfg     : > S1CFG,  PAGE = 0
     s1entry   : > S1PROG, PAGE = 0
     .text     : > S1PROG, PAGE = 0

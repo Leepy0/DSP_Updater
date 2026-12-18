@@ -1,26 +1,48 @@
 name: firmware
-# 1단 로더 · 플래시 커널 빌드 (TI C2000 컴파일러 + F280x Flash API를 ti.com에서 받음)
+# 1단 로더 · 플래시 커널 빌드: TI C2000 컴파일러, DSP280x 헤더(SPRC191), Flash2808 API(SPRC193)를 ti.com에서 받아 빌드.
+# 결과 stage1.bin · kernel.bin은 아티팩트로 올리고, firmware/bin에 커밋해 exe에 포함한다.
 on:
   workflow_dispatch:
+  push:
+    paths: [ "firmware/**", ".github/workflows/firmware.yml" ]
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download TI packages
+      - name: Download TI tools
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
-          mkdir -p $RUNNER_TEMP/ti && cd $RUNNER_TEMP/ti
-          get() { curl -sSL -A "$UA" -o "$2" -w "$2 %{http_code} %{content_type} %{size_download}\n" "$1"; file "$2"; }
-          get https://dr-download.ti.com/software-development/support-software/MD-4f8PA2s2FR/01.00.00.00/sprc193.zip sprc193.zip
-          get https://dr-download.ti.com/software-development/support-software/MD-9VXHlSrmVA/01.00.00.00/sprc191.zip sprc191.zip
+          T=$RUNNER_TEMP/ti; mkdir -p $T && cd $T
+          get() { curl -fsSL --retry 3 -A "$UA" -o "$2" "$1"; }
           get https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-xqxJ05PLfM/22.6.1.LTS/ti_cgt_c2000_22.6.1.LTS_linux-x64_installer.bin cgt.bin
-          sudo apt-get install -y -qq p7zip-full innoextract cabextract binwalk unshield >/dev/null 2>&1 || true
-          mkdir x193 x191 && unzip -q sprc193.zip -d x193 && unzip -q sprc191.zip -d x191
-          for f in x193/Flash280x_API_release/setup_Flash2808_06_02_01_API_V302.exe x191/setup_DSP280x_v170.exe; do
-            echo "== $f"
-            strings -n 6 "$f" | grep -iE -m 15 "inno|installshield|nullsoft|nsis|wise|setup factory|ghost|install" || true
-            innoextract -l "$f" 2>&1 | head -30 || true
-            binwalk "$f" 2>&1 | head -30 || true
-            d=$(mktemp -d); cabextract -d $d "$f" 2>&1 | tail -5; find $d -type f | head -30
-          done
+          get https://dr-download.ti.com/software-development/support-software/MD-9VXHlSrmVA/01.00.00.00/sprc191.zip sprc191.zip
+          get https://dr-download.ti.com/software-development/support-software/MD-4f8PA2s2FR/01.00.00.00/sprc193.zip sprc193.zip
+          sudo apt-get install -y -qq innoextract >/dev/null
+          chmod +x cgt.bin && ./cgt.bin --mode unattended --prefix $T/cgt
+          unzip -q sprc191.zip -d s191 && innoextract -s -d s191 s191/setup_DSP280x_v170.exe
+          unzip -q sprc193.zip -d s193 && innoextract -s -d s193 s193/Flash280x_API_release/setup_Flash2808_06_02_01_API_V302.exe
+          CGT=$(dirname $(dirname $(find $T/cgt -name cl2000 -type f | head -1)))
+          HDR=$(find $T/s191 -type d -name DSP280x_headers | head -1)
+          FAPI=$(find $T/s193 -type d -name Flash2808_API_V302 | head -1)
+          echo "CGT=$CGT" >> $GITHUB_ENV; echo "HDR=$HDR" >> $GITHUB_ENV; echo "FAPI=$FAPI" >> $GITHUB_ENV
+          echo "CGT=$CGT HDR=$HDR FAPI=$FAPI"
+          ls $FAPI $FAPI/include $FAPI/lib
+          # Flash API 설정: F2808 선택
+          cfg=$FAPI/include/Flash280x_API_Config.h
+          grep -n "define *FLASH_F28\|CPU_RATE" $cfg
+          sed -i -E 's/^(#define +FLASH_F2808 +)[01]/\11/; s/^(#define +FLASH_F280(1|2|6) +)[01]/\10/' $cfg
+          grep -n "define *FLASH_F28" $cfg
+      - name: Build
+        run: firmware/build.sh
+      - name: Check memory map
+        run: |
+          grep -E "s1cfg|kcfg|_s1_entry|_c_int00|\.text|Flash28_API|\.ebss|dspu_buf|\.stack" firmware/build/*.map | head -40
+          od -A d -t x1 firmware/bin/stage1.bin | head -3
+          ls -la firmware/bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loaders
+          path: |
+            firmware/bin/*.bin
+            firmware/build/*.map

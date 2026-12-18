@@ -17,6 +17,7 @@ PAGE 1:
 
 SECTIONS
 {
+    .reset      : > M1, PAGE = 1, TYPE = DSECT
     kcfg        : > KCFG,  PAGE = 0
     .text       : > KPROG, PAGE = 0
     Flash28_API : > KPROG, PAGE = 0

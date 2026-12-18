@@ -17,6 +17,10 @@ volatile const Uint16 kcfg[3] = { 0x4B31, 0x86A0, 0x0001 };   /* 100000 kHz */
 
 #define ST_CSM_LOCKED 0xC5      /* ERASE/PROG 응답의 Flash 상태 자리에 넣는 값 */
 
+/* Flash API가 참조하는 전역 (라이브러리는 extern으로만 선언) */
+Uint32 Flash_CPUScaleFactor;
+void (*Flash_CallbackPtr)(void);
+
 static FLASH_ST g_fst;
 static Uint16 g_csm_ok;
 
