@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using DspUpdater.Core;
 using Microsoft.Win32;
 
 namespace DspUpdater;
