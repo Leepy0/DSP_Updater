@@ -50,5 +50,19 @@
             <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
             <Setter Property="Padding" Value="{StaticResource CardPadding}" />
         </Style>
+
+        <!-- 기록 한 줄 (메인 미리보기 · 전체 보기 창) -->
+        <DataTemplate x:Key="LogLineTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="44" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Grid.Column="1" Text="{Binding LevelText}" Foreground="{Binding Brush}" FontSize="12" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
+            </Grid>
+        </DataTemplate>
     </Application.Resources>
 </Application>

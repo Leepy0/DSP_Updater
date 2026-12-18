@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -16,10 +18,14 @@ using Microsoft.Win32;
 
 namespace DspUpdater;
 
+/// <summary>
+/// 메인 화면 (1안): 매번 쓰는 것(파일 · 포트 · 시작 · 진행 · 결과)만 화면에, 나머지는 메뉴.
+/// 창을 여백 없이 메뉴 막대 · 왼쪽(펌웨어 · 최근 파일 · 포트) · 오른쪽(상태 · 기록 · 시작) · 상태 막대로 채움
+/// </summary>
 public partial class MainWindow : Window
 {
-    private static readonly int[] BaudChoices = { 115200, 230400, 460800 };
     private static readonly int[] RomBaudChoices = { 9600, 19200, 38400 };
+    private const int RecentMax = 5;
 
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly ObservableCollection<LogLine> _log = new();
@@ -31,6 +37,12 @@ public partial class MainWindow : Window
     private bool _running;
     private bool _loading = true;
 
+    // 메뉴에서 바꾸는 설정
+    private int _baud;
+    private int _romBaud;
+    private double _oscMHz;
+    private bool _eraseAll;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -39,13 +51,13 @@ public partial class MainWindow : Window
         foreach (UpdateStage s in Enum.GetValues<UpdateStage>().Where(s => s != UpdateStage.Done))
             _steps.Add(new StepItem(s, StageName(s)));
 
-        foreach (int b in BaudChoices) BaudBox.Items.Add(new ComboBoxItem { Content = $"{b:N0} bps", Tag = b });
-        foreach (int b in RomBaudChoices) RomBaudBox.Items.Add(new ComboBoxItem { Content = $"{b:N0} bps", Tag = b });
-        SelectByTag(BaudBox, _settings.GetInt("Baud", 115200));
-        SelectByTag(RomBaudBox, _settings.GetInt("RomBaud", 19200));
-        OscBox.Text = _settings.GetDouble("OscMHz", 20).ToString(CultureInfo.InvariantCulture);
-        EraseAllBox.IsChecked = _settings.GetBool("EraseAll", true);
+        _baud = _settings.GetInt("Baud", 115200);
+        _romBaud = _settings.GetInt("RomBaud", 19200);
+        _oscMHz = _settings.GetDouble("OscMHz", 20);
+        _eraseAll = _settings.GetBool("EraseAll", true);
+        SyncBaudMenu();
         RefreshPorts(_settings.Get("Port", ""));
+        RefreshRecent();
 
         RestoreWindow();
         _loading = false;
@@ -83,6 +95,18 @@ public partial class MainWindow : Window
         LoadImage(files[0], quiet: false);
     }
 
+    private void OnRecentClick(object sender, RoutedEventArgs e)
+    {
+        if (_running || sender is not FrameworkElement { Tag: string path }) return;
+        if (!File.Exists(path))
+        {
+            ShowError("파일이 없습니다", path, "옮겨졌거나 지워졌습니다. 최근 목록에서 뺍니다.");
+            RemoveRecent(path);
+            return;
+        }
+        LoadImage(path, quiet: false);
+    }
+
     private void LoadImage(string path, bool quiet)
     {
         try
@@ -91,19 +115,18 @@ public partial class MainWindow : Window
             var issues = img.Validate();
             _image = img;
             _imageOk = !issues.Any(i => i.IsError);
-            FileEmpty.Visibility = Visibility.Collapsed;
             FileContent.Visibility = Visibility.Visible;
             FileName.Text = Path.GetFileName(path);
-            FilePath.Text = $"{Path.GetDirectoryName(path)} · {File.GetLastWriteTime(path):yyyy-MM-dd HH:mm}";
-            FileFormat.Text = img.FormatName + (img.ByteSwapped ? " (바이트 순서 자동 보정)" : "");
-            FileSize.Text = $"{img.WordCount:N0} 워드 ({img.WordCount * 2 / 1024.0:0.0} KB)";
-            FileSectors.Text = img.UsedSectorText.Length > 0 ? img.UsedSectorText : "없음";
+            FilePath.Text = $"{Path.GetDirectoryName(path)} · {File.GetLastWriteTime(path):MM-dd HH:mm}";
+            FileSize.Text = $"{img.WordCount * 2 / 1024.0:0.0} KB · 섹터 {(img.UsedSectorText.Length > 0 ? img.UsedSectorText : "없음")}" +
+                            (img.ByteSwapped ? " · 바이트 순서 보정" : "");
             FileCrc.Text = $"0x{img.Crc32:X8}";
             FileIssues.ItemsSource = issues.Count == 0
-                ? new[] { new IssueItem("✓", "검사 통과: 플래시 범위, 진입점, CSM 암호 영역", "SystemFillColorSuccessBrush") }
+                ? new[] { new IssueItem("✓", "플래시 범위 · 진입점 · CSM", "SystemFillColorSuccessBrush") }
                 : issues.Select(i => new IssueItem(i.IsError ? "✕" : "!", i.Message,
                     i.IsError ? "SystemFillColorCriticalBrush" : "SystemFillColorCautionBrush")).ToArray();
             _settings.Set("LastFile", path);
+            AddRecent(path);
             _settings.Save();
             if (!quiet) AddLog(LogLevel.Info, $"파일 열기: {path} ({img.FormatName}, CRC32 0x{img.Crc32:X8})");
         }
@@ -111,8 +134,9 @@ public partial class MainWindow : Window
         {
             _image = null;
             _imageOk = false;
-            FileEmpty.Visibility = Visibility.Visible;
             FileContent.Visibility = Visibility.Collapsed;
+            FileName.Text = "파일을 선택하세요";
+            FilePath.Text = "부트 테이블(.bin, .txt) 또는 Intel HEX. 창에 끌어다 놓아도 됩니다.";
             if (!quiet)
             {
                 AddLog(LogLevel.Error, $"파일을 읽을 수 없습니다: {ex.Message}");
@@ -122,7 +146,49 @@ public partial class MainWindow : Window
         SetIdle();
     }
 
-    // ───────────── 연결 설정 ─────────────
+    // ───────────── 최근 파일 ─────────────
+
+    private List<string> RecentPaths() =>
+        _settings.Get("Recent", "").Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+    private void AddRecent(string path)
+    {
+        var list = RecentPaths();
+        list.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, path);
+        _settings.Set("Recent", string.Join("|", list.Take(RecentMax)));
+        RefreshRecent();
+    }
+
+    private void RemoveRecent(string path)
+    {
+        var list = RecentPaths();
+        list.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        _settings.Set("Recent", string.Join("|", list));
+        _settings.Save();
+        RefreshRecent();
+    }
+
+    /// <summary>왼쪽 패널에는 지금 파일을 뺀 최근 3개, 파일 메뉴에는 전부</summary>
+    private void RefreshRecent()
+    {
+        string current = _settings.Get("LastFile", "");
+        var items = RecentPaths().Select(p => new RecentItem(p)).ToList();
+        var others = items.Where(r => !string.Equals(r.Path, current, StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
+        RecentList.ItemsSource = others;
+        RecentEmpty.Visibility = others.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        RecentMenu.Items.Clear();
+        foreach (RecentItem r in items)
+        {
+            var mi = new MenuItem { Header = r.Name, Tag = r.Path, ToolTip = r.Path };
+            mi.Click += OnRecentClick;
+            RecentMenu.Items.Add(mi);
+        }
+        RecentMenu.IsEnabled = items.Count > 0;
+    }
+
+    // ───────────── 포트 · 설정 메뉴 ─────────────
 
     private void OnRefreshPorts(object sender, RoutedEventArgs e) => RefreshPorts((PortBox.SelectedItem as string) ?? "");
 
@@ -140,28 +206,103 @@ public partial class MainWindow : Window
         SetIdle();
     }
 
-    private static void SelectByTag(ComboBox box, int value)
+    private void OnBaudMenu(object sender, RoutedEventArgs e)
     {
-        box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == value) ?? box.Items[0];
+        if (sender is MenuItem { Tag: string t } && int.TryParse(t, out int b))
+        {
+            _baud = b;
+            _settings.Set("Baud", b);
+            _settings.Save();
+        }
+        SyncBaudMenu();
+        SetIdle();
     }
 
-    private static int TagOf(ComboBox box) => box.SelectedItem is ComboBoxItem { Tag: int v } ? v : 0;
-
-    private UpdateOptions? ReadOptions(out string? error)
+    private void SyncBaudMenu()
     {
-        error = null;
-        if (!double.TryParse(OscBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double osc) || osc < 5 || osc > 35)
+        Baud115.IsChecked = _baud == 115200;
+        Baud230.IsChecked = _baud == 230400;
+        Baud460.IsChecked = _baud == 460800;
+        bool disabled = _running;
+        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = !disabled;
+    }
+
+    /// <summary>거의 안 바꾸는 값: 크리스탈 · ROM 보율 · 섹터</summary>
+    private void OnAdvanced(object sender, RoutedEventArgs e)
+    {
+        if (_running) return;
+        var w = new Window
         {
-            error = "크리스탈 주파수는 5~35 MHz 숫자로 입력하세요.";
-            return null;
-        }
-        return new UpdateOptions
-        {
-            TargetBaud = TagOf(BaudBox),
-            RomBaud = TagOf(RomBaudBox),
-            OscMHz = osc,
-            EraseAll = EraseAllBox.IsChecked == true,
+            Owner = this, Title = "고급 설정", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = FontFamily, FontSize = 14,
         };
+        var root = new StackPanel { Margin = new Thickness(24) };
+        TextBlock Label(string t) => new() { Text = t, FontSize = 12, Margin = new Thickness(0, 0, 0, 4) };
+
+        root.Children.Add(Label("크리스탈 (MHz) · SYSCLK = 크리스탈 × PLL DIV / 2 ≤ 100 MHz"));
+        var osc = new TextBox { Text = _oscMHz.ToString(CultureInfo.InvariantCulture), MinHeight = 36, Margin = new Thickness(0, 0, 0, 12) };
+        root.Children.Add(osc);
+        root.Children.Add(Label("ROM 부트 보율 (자동 보율 맞춤 단계)"));
+        var rom = new ComboBox { MinHeight = 36, Margin = new Thickness(0, 0, 0, 12) };
+        foreach (int b in RomBaudChoices) rom.Items.Add(new ComboBoxItem { Content = $"{b:N0} bps", Tag = b });
+        rom.SelectedItem = rom.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == _romBaud) ?? rom.Items[1];
+        root.Children.Add(rom);
+        var erase = new CheckBox { Content = "이미지가 쓰지 않는 섹터도 지우기", IsChecked = _eraseAll, Margin = new Thickness(0, 0, 0, 8) };
+        root.Children.Add(erase);
+        var err = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+        err.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
+        root.Children.Add(err);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var save = new Button { Content = "저장", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+        save.SetResourceReference(StyleProperty, "AccentButtonStyle");
+        var cancel = new Button { Content = "취소", Padding = new Thickness(16, 6, 16, 6), IsCancel = true };
+        save.Click += (_, _) =>
+        {
+            if (!double.TryParse(osc.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || v < 5 || v > 35)
+            {
+                err.Text = "크리스탈 주파수는 5~35 사이 숫자로 입력하세요.";
+                return;
+            }
+            _oscMHz = v;
+            _romBaud = rom.SelectedItem is ComboBoxItem { Tag: int rb } ? rb : 19200;
+            _eraseAll = erase.IsChecked == true;
+            _settings.Set("OscMHz", _oscMHz);
+            _settings.Set("RomBaud", _romBaud);
+            _settings.Set("EraseAll", _eraseAll);
+            _settings.Save();
+            w.Close();
+        };
+        cancel.Click += (_, _) => w.Close();
+        buttons.Children.Add(save);
+        buttons.Children.Add(cancel);
+        root.Children.Add(buttons);
+        w.Content = root;
+        w.ShowDialog();
+        SetIdle();
+    }
+
+    private UpdateOptions Options() => new()
+    {
+        TargetBaud = _baud,
+        RomBaud = _romBaud,
+        OscMHz = _oscMHz,
+        EraseAll = _eraseAll,
+    };
+
+    private void OnExit(object sender, RoutedEventArgs e) => Close();
+
+    private void OnOpenLoaderFolder(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(Loaders.FolderPath);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Loaders.FolderPath}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            ShowError("폴더를 열 수 없습니다", ex.Message, "");
+        }
     }
 
     // ───────────── 시작 · 취소 ─────────────
@@ -185,12 +326,7 @@ public partial class MainWindow : Window
     private async void StartUpdate()
     {
         if (_image == null || !_imageOk) return;
-        UpdateOptions? opt = ReadOptions(out string? optError);
-        if (opt == null)
-        {
-            ShowError("설정을 확인하세요", optError ?? "", "");
-            return;
-        }
+        UpdateOptions opt = Options();
         if (PortBox.SelectedItem is not string port)
         {
             ShowError("COM 포트가 없습니다", "USB-시리얼 변환기를 꽂거나 PC COM 포트를 확인한 뒤 ↻를 누르세요.", "");
@@ -204,11 +340,12 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {
-            ShowError("업데이트용 로더가 없습니다", ex.Message, "");
+            ShowError("업데이트용 로더가 없습니다", ex.Message, "도구 › 로더 폴더 열기");
             return;
         }
 
-        SaveOptions(port, opt);
+        _settings.Set("Port", port);
+        _settings.Save();
         FirmwareImage image = _image;
         _cts = new CancellationTokenSource();
         _running = true;
@@ -227,9 +364,9 @@ public partial class MainWindow : Window
                 _session = new UpdateSession(link, loaders, image, opt, progress, Log);
                 return _session.Run(ct);
             });
+            _settings.Set("LastResult", $"ok|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
             ShowResult(true, $"완료 · {r.Elapsed.TotalSeconds:0.0}초",
                 $"케이블을 빼고 장치 전원을 다시 켜면 새 펌웨어로 시작합니다. CRC32 0x{r.Crc32:X8}, {r.Baud:N0} bps, 재전송 {r.Retries}회.");
-            _settings.Set("LastResult", $"{DateTime.Now:yyyy-MM-dd HH:mm} 성공 {r.Elapsed.TotalSeconds:0.0}초 · {image.Path}");
         }
         catch (OperationCanceledException)
         {
@@ -249,8 +386,8 @@ public partial class MainWindow : Window
                 : touched
                     ? "케이블을 연결한 채로 장치 전원을 다시 켜고 업데이트를 다시 하세요. ROM 부트는 지워지지 않으므로 복구됩니다."
                     : "장치 전원을 다시 켜고 다시 시도하세요.";
+            _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
             ShowResult(false, "실패", $"{ex.Message}\n{fix}");
-            _settings.Set("LastResult", $"{DateTime.Now:yyyy-MM-dd HH:mm} 실패 · {ex.Message}");
         }
         finally
         {
@@ -259,6 +396,7 @@ public partial class MainWindow : Window
             _cts = null;
             _settings.Save();
             SetIdleControls();
+            UpdateStatusBar();
         }
     }
 
@@ -278,16 +416,6 @@ public partial class MainWindow : Window
         StartButton.Content = "취소하는 중…";
     }
 
-    private void SaveOptions(string port, UpdateOptions opt)
-    {
-        _settings.Set("Port", port);
-        _settings.Set("Baud", opt.TargetBaud);
-        _settings.Set("RomBaud", opt.RomBaud);
-        _settings.Set("OscMHz", opt.OscMHz);
-        _settings.Set("EraseAll", opt.EraseAll);
-        _settings.Save();
-    }
-
     // ───────────── 진행 표시 ─────────────
 
     private void OnProgress(UpdateProgress p)
@@ -299,17 +427,22 @@ public partial class MainWindow : Window
         }
         Bar.IsIndeterminate = p.Stage == UpdateStage.WaitDevice;
         Bar.Value = p.Overall;
-        PercentText.Text = p.Stage == UpdateStage.WaitDevice ? "–" : $"{p.Overall * 100:0}%";
-        TimeText.Text = p.Remaining is TimeSpan rem ? $"{p.Elapsed.TotalSeconds:0}초 / 약 {Math.Ceiling(rem.TotalSeconds):0}초" : $"{p.Elapsed.TotalSeconds:0}초";
-        SpeedText.Text = $"{p.Baud:N0} bps";
+        SetMetrics(("진행", p.Stage == UpdateStage.WaitDevice ? "–" : $"{p.Overall * 100:0}%"),
+                   ("경과 / 남은 시간", p.Remaining is TimeSpan rem
+                       ? $"{p.Elapsed.TotalSeconds:0}초 / 약 {Math.Ceiling(rem.TotalSeconds):0}초"
+                       : $"{p.Elapsed.TotalSeconds:0}초"),
+                   ("통신 속도", $"{p.Baud:N0} bps"));
         if (p.Stage == UpdateStage.WaitDevice)
-        {
             SetState("⏻", "장치 전원을 켜세요", "케이블을 꽂은 상태에서 전원을 켜면 자동으로 시작합니다. " + p.Message, null);
-        }
         else
-        {
             SetState("⟳", StageName(p.Stage), p.Message, null);
-        }
+    }
+
+    private void SetMetrics((string Label, string Value) a, (string Label, string Value) b, (string Label, string Value) c)
+    {
+        M1Label.Text = a.Label; M1.Text = a.Value;
+        M2Label.Text = b.Label; M2.Text = b.Value;
+        M3Label.Text = c.Label; M3.Text = c.Value;
     }
 
     private void SetIdle()
@@ -319,66 +452,72 @@ public partial class MainWindow : Window
         foreach (StepItem s in _steps) s.Reset();
         Bar.IsIndeterminate = false;
         Bar.Value = 0;
-        PercentText.Text = "–";
-        TimeText.Text = "–";
-        SpeedText.Text = "–";
 
         if (_image == null)
-            SetState("○", "펌웨어 파일을 선택하세요", "왼쪽에서 파일을 고르거나 창에 끌어다 놓으세요.", null);
+            SetState("○", "펌웨어 파일을 선택하세요", "왼쪽 바꾸기 버튼이나 최근 파일에서 고르거나, 창에 끌어다 놓으세요.", null);
         else if (!_imageOk)
             SetState("✕", "이 파일은 쓸 수 없습니다", "왼쪽 검사 결과를 확인하세요.", "SystemFillColorCriticalBrush");
         else if (PortBox.SelectedItem == null)
             SetState("!", "COM 포트가 없습니다", "USB-시리얼 변환기를 꽂고 ↻를 누르세요.", "SystemFillColorCautionBrush");
         else
-            SetState("●", "준비됨", "케이블을 장치에 꽂고 업데이트 시작을 누른 뒤 장치 전원을 켜세요.", null);
+            SetState("●", "준비됨", "케이블을 꽂고 시작을 누른 뒤 장치 전원을 켜세요.", null);
 
-        UpdateEstimate();
+        SetMetrics(("예상 시간", EstimateText()), ("통신 속도", $"{_baud:N0} bps"), ("지난 결과", LastResultText()));
+        BaudHint.Text = _baud > 115200
+            ? $"통신 속도 {_baud:N0} bps · 보드 트랜시버가 지원해야 합니다 (안 되면 115,200으로 자동 하향). 설정 메뉴에서 변경"
+            : $"통신 속도 {_baud:N0} bps · 설정 메뉴에서 변경";
+        UpdateStatusBar();
     }
 
-    private void UpdateEstimate()
+    private string EstimateText()
     {
-        UpdateOptions? opt = ReadOptions(out string? err);
-        int baud = TagOf(BaudBox);
-        BaudHint.Text = baud > 115200
-            ? "보드 RS232 트랜시버가 이 속도를 지원해야 합니다. 안 되면 자동으로 115,200 bps로 내려갑니다."
-            : "어떤 RS232 트랜시버에서도 동작하는 기본값입니다.";
-        if (err != null)
-        {
-            FooterText.Text = err;
-            return;
-        }
-        if (_image == null || !_imageOk || opt == null)
-        {
-            FooterText.Text = _settings.Get("LastResult", "");
-            return;
-        }
+        if (_image == null || !_imageOk) return "–";
         try
         {
-            LoaderSet loaders = Loaders.Load();
-            double sec = new UpdateSession(new NullLink(), loaders, _image, opt).EstimateSeconds();
-            FooterText.Text = $"예상 약 {Math.Ceiling(sec):0}초 (지우기 일반값 기준, 장치 대기 제외)";
+            double sec = new UpdateSession(new NullLink(), Loaders.Load(), _image, Options()).EstimateSeconds();
+            return $"약 {Math.Ceiling(sec):0}초";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {
-            FooterText.Text = "업데이트용 로더(stage1.bin, kernel.bin)가 없습니다. 정보(ⓘ)를 확인하세요.";
+            return "로더 없음";
         }
+    }
+
+    private string LastResultText()
+    {
+        string[] p = _settings.Get("LastResult", "").Split('|');
+        if (p.Length < 3) return "–";
+        return p[0] == "ok" ? $"✓ {p[1]}초" : "✕ 실패";
+    }
+
+    private void UpdateStatusBar()
+    {
+        string port = PortBox.SelectedItem as string ?? "포트 없음";
+        StatusLeft.Text = $"{port} · {_baud:N0} bps · 크리스탈 {_oscMHz:0.###} MHz · ROM {_romBaud:N0} bps" + (_eraseAll ? "" : " · 사용 섹터만 지움");
+        StatusRight.Text = $"v{Updater.VersionText} · {Updater.ChannelName}";
     }
 
     private void SetIdleControls()
     {
         bool ready = _image != null && _imageOk && PortBox.SelectedItem != null;
         StartButton.IsEnabled = ready;
-        StartButton.Content = "업데이트 시작 (F5)";
+        StartButton.Content = "업데이트 시작";
+        FooterText.Text = "F5 시작 · Esc 취소";
         OpenButton.IsEnabled = true;
+        RecentList.IsEnabled = true;
         ConnectionPanel.IsEnabled = true;
+        SyncBaudMenu();
     }
 
     private void SetRunningUi()
     {
         StartButton.IsEnabled = true;
-        StartButton.Content = "취소 (Esc)";
+        StartButton.Content = "취소";
+        FooterText.Text = "Esc 취소";
         OpenButton.IsEnabled = false;
+        RecentList.IsEnabled = false;
         ConnectionPanel.IsEnabled = false;
+        SyncBaudMenu();
     }
 
     private void ShowResult(bool ok, string title, string detail)
@@ -387,7 +526,8 @@ public partial class MainWindow : Window
         {
             foreach (StepItem s in _steps) s.Complete(null);
             Bar.Value = 1;
-            PercentText.Text = "100%";
+            M1Label.Text = "진행";
+            M1.Text = "100%";
             SetState("✓", title, detail, "SystemFillColorSuccessBrush");
         }
         else
@@ -396,7 +536,6 @@ public partial class MainWindow : Window
             Bar.IsIndeterminate = false;
             SetState("✕", title, detail, "SystemFillColorCriticalBrush");
         }
-        FooterText.Text = _settings.Get("LastResult", "");
     }
 
     private void SetState(string icon, string title, string detail, string? brushKey)
@@ -428,22 +567,16 @@ public partial class MainWindow : Window
 
     // ───────────── 기록 ─────────────
 
-    private bool _follow = true;
-
     private void AddLog(LogLevel level, string message)
     {
         _log.Add(new LogLine(DateTime.Now, level, message));
         if (_log.Count > 5000) _log.RemoveAt(0);
-        if (_follow && FollowBox.IsChecked == true) LogList.ScrollIntoView(_log[^1]);
+        LogList.ScrollIntoView(_log[^1]);
     }
 
-    private void OnLogScroll(object sender, ScrollChangedEventArgs e)
-    {
-        // 위로 스크롤하면 끝 따라가기 해제
-        if (e.VerticalChange < 0 && e.ExtentHeightChange == 0) FollowBox.IsChecked = false;
-    }
+    private void OnCopyLog(object sender, RoutedEventArgs e) => CopyLog();
 
-    private void OnCopyLog(object sender, RoutedEventArgs e)
+    private void CopyLog()
     {
         var sb = new StringBuilder();
         foreach (LogLine l in _log) sb.AppendLine($"{l.At:yyyy-MM-dd HH:mm:ss.fff} {l.LevelText} {l.Message}");
@@ -455,6 +588,39 @@ public partial class MainWindow : Window
         {
             // 클립보드 사용 중
         }
+    }
+
+    /// <summary>기록 전체 보기 (Ctrl+L): 크게 보고 복사</summary>
+    private void OnShowLog(object sender, ExecutedRoutedEventArgs e)
+    {
+        var w = new Window
+        {
+            Owner = this, Title = "기록", Width = 800, Height = 560, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            FontFamily = FontFamily, FontSize = 14,
+        };
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var list = new ListBox
+        {
+            ItemsSource = _log, BorderThickness = new Thickness(0), Padding = new Thickness(12),
+            ItemTemplate = (DataTemplate)Application.Current.FindResource("LogLineTemplate"),
+        };
+        VirtualizingPanel.SetIsVirtualizing(list, true);
+        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        grid.Children.Add(list);
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12) };
+        var copy = new Button { Content = "전체 복사", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 0) };
+        copy.Click += (_, _) => CopyLog();
+        var close = new Button { Content = "닫기", Padding = new Thickness(16, 6, 16, 6), IsCancel = true };
+        close.Click += (_, _) => w.Close();
+        bar.Children.Add(copy);
+        bar.Children.Add(close);
+        Grid.SetRow(bar, 1);
+        grid.Children.Add(bar);
+        w.Content = grid;
+        if (_log.Count > 0) w.Loaded += (_, _) => list.ScrollIntoView(_log[^1]);
+        w.Show();
     }
 
     // ───────────── 창 ─────────────
@@ -513,6 +679,12 @@ public partial class MainWindow : Window
         public void Drain() { }
         public void Dispose() { }
     }
+}
+
+public sealed record RecentItem(string Path)
+{
+    public string Name => System.IO.Path.GetFileName(Path);
+    public string When => File.Exists(Path) ? File.GetLastWriteTime(Path).ToString("MM-dd") : "없음";
 }
 
 public sealed record IssueItem(string Icon, string Text, string BrushKey)
