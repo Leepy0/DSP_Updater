@@ -116,6 +116,25 @@ public class ImageTests
     }
 }
 
+public class BuiltLoaderTests
+{
+    /// <summary>CI가 빌드해 커밋한 firmware/bin 로더: 부트 테이블 · 설정 블록 매직 (PC가 패치하는 주소)</summary>
+    [Fact]
+    public void CommittedLoaders_HaveConfigBlocks()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "firmware", "bin", "kernel.bin"))) dir = Path.GetDirectoryName(dir);
+        if (dir == null) return;     // 아직 빌드 전
+        string bin = Path.Combine(dir, "firmware", "bin");
+        LoaderSet set = LoaderSet.FromBytes(File.ReadAllBytes(Path.Combine(bin, "stage1.bin")),
+                                            File.ReadAllBytes(Path.Combine(bin, "kernel.bin")), "test");
+        Assert.Equal(F2808.Stage1ConfigMagic, set.Stage1.WordAt(F2808.Stage1ConfigAddr));
+        Assert.Equal(F2808.KernelConfigMagic, set.Kernel.WordAt(F2808.KernelConfigAddr));
+        Assert.True(set.Stage1.Blocks.All(b => b.Address >= 0xB800 && b.Address + b.Words.Length <= 0xC000));
+        Assert.True(set.Kernel.Blocks.All(b => b.Address >= 0x8000 && b.Address + b.Words.Length <= 0xB800));
+    }
+}
+
 public class SessionTests
 {
     private static (SimulatedDevice Dev, UpdateSession Session, FirmwareImage Image) Make(UpdateOptions opt, int imageWords = 0x10000)
