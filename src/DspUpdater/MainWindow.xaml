@@ -1,0 +1,255 @@
+<Window x:Class="DspUpdater.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DSP Updater" Width="1040" Height="720" MinWidth="880" MinHeight="600"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.InputBindings>
+        <KeyBinding Key="O" Modifiers="Control" Command="{x:Static ApplicationCommands.Open}" />
+        <KeyBinding Key="F5" Command="{x:Static NavigationCommands.Refresh}" />
+        <KeyBinding Key="Escape" Command="{x:Static ApplicationCommands.Stop}" />
+    </Window.InputBindings>
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static ApplicationCommands.Open}" Executed="OnOpenFile" />
+        <CommandBinding Command="{x:Static NavigationCommands.Refresh}" Executed="OnStartKey" />
+        <CommandBinding Command="{x:Static ApplicationCommands.Stop}" Executed="OnCancelKey" />
+    </Window.CommandBindings>
+
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 머리글: 제품 · 업데이트 칩 · 정보 -->
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="DSP Updater" Style="{StaticResource Title}" />
+                <TextBlock Text="TMS320F2808 · RS232" Style="{StaticResource Caption}" VerticalAlignment="Bottom" Margin="12,0,0,3" />
+            </StackPanel>
+            <Button x:Name="UpdateChip" Grid.Column="1" Visibility="Collapsed" Click="OnUpdateChip" Margin="0,0,8,0" Padding="12,4"
+                    AutomationProperties.Name="프로그램 업데이트">
+                <TextBlock x:Name="UpdateChipText" FontSize="12" />
+            </Button>
+            <Button Grid.Column="2" Content="ⓘ" Width="40" Height="32" Click="OnAbout" ToolTip="정보 · 프로그램 업데이트 (F1)"
+                    AutomationProperties.Name="정보" />
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 왼쪽: 펌웨어 · 연결 -->
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="펌웨어" Style="{StaticResource SectionTitle}" />
+                            <!-- Empty -->
+                            <StackPanel x:Name="FileEmpty">
+                                <TextBlock Text="펌웨어 파일을 선택하세요" Style="{StaticResource Body}" />
+                                <TextBlock Text="hex2000으로 만든 부트 테이블(.bin, .txt) 또는 Intel HEX(.hex). 창에 끌어다 놓아도 됩니다."
+                                           Style="{StaticResource Caption}" Margin="0,4,0,12" />
+                            </StackPanel>
+                            <!-- Content -->
+                            <StackPanel x:Name="FileContent" Visibility="Collapsed">
+                                <TextBlock x:Name="FileName" Style="{StaticResource Subtitle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="FilePath" Style="{StaticResource Caption}" Margin="0,4,0,12" />
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="72" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="형식" Style="{StaticResource Caption}" />
+                                    <TextBlock x:Name="FileFormat" Grid.Column="1" FontSize="12" />
+                                    <TextBlock Grid.Row="1" Text="크기" Style="{StaticResource Caption}" />
+                                    <TextBlock x:Name="FileSize" Grid.Row="1" Grid.Column="1" FontSize="12" />
+                                    <TextBlock Grid.Row="2" Text="섹터" Style="{StaticResource Caption}" />
+                                    <TextBlock x:Name="FileSectors" Grid.Row="2" Grid.Column="1" FontSize="12" />
+                                    <TextBlock Grid.Row="3" Text="CRC32" Style="{StaticResource Caption}" />
+                                    <TextBlock x:Name="FileCrc" Grid.Row="3" Grid.Column="1" Style="{StaticResource Mono}" />
+                                </Grid>
+                                <ItemsControl x:Name="FileIssues" Margin="0,0,0,12">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="20" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Icon}" Foreground="{Binding Brush}" FontWeight="SemiBold" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Caption}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <Button x:Name="OpenButton" Content="파일 선택… (Ctrl+O)" HorizontalAlignment="Left" Padding="16,8"
+                                    Command="{x:Static ApplicationCommands.Open}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel x:Name="ConnectionPanel">
+                            <TextBlock Text="연결" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="COM 포트" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
+                            <Grid Margin="{StaticResource FieldGap}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="PortBox" MinHeight="36" AutomationProperties.Name="COM 포트" />
+                                <Button Grid.Column="1" Content="↻" Width="40" Margin="8,0,0,0" Click="OnRefreshPorts" ToolTip="포트 다시 찾기"
+                                        AutomationProperties.Name="포트 다시 찾기" />
+                            </Grid>
+                            <TextBlock Text="통신 속도" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
+                            <ComboBox x:Name="BaudBox" MinHeight="36" Margin="0,0,0,4" SelectionChanged="OnOptionChanged"
+                                      AutomationProperties.Name="통신 속도" />
+                            <TextBlock x:Name="BaudHint" Style="{StaticResource Caption}" Margin="0,0,0,12" />
+
+                            <Expander Header="고급" Margin="0,4,0,0">
+                                <StackPanel Margin="0,12,0,0">
+                                    <TextBlock Text="크리스탈 (MHz)" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
+                                    <TextBox x:Name="OscBox" MinHeight="36" Margin="{StaticResource FieldGap}" TextChanged="OnOptionChanged"
+                                             AutomationProperties.Name="크리스탈 주파수" />
+                                    <TextBlock Text="ROM 부트 보율" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
+                                    <ComboBox x:Name="RomBaudBox" MinHeight="36" Margin="{StaticResource FieldGap}" SelectionChanged="OnOptionChanged"
+                                              AutomationProperties.Name="ROM 부트 보율" />
+                                    <CheckBox x:Name="EraseAllBox" Content="이미지가 쓰지 않는 섹터도 지우기" IsChecked="True" Click="OnOptionChanged" />
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 오른쪽: 상태 · 단계 · 로그 -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="StateIcon" FontSize="28" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="StateText" Style="{StaticResource Display}" />
+                                <TextBlock x:Name="StateDetail" Style="{StaticResource Body}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <ProgressBar x:Name="Bar" Height="8" Margin="0,16,0,8" Maximum="1" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="진행" Style="{StaticResource Caption}" />
+                                <TextBlock x:Name="PercentText" Style="{StaticResource Subtitle}" Text="–" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="경과 / 남은 시간" Style="{StaticResource Caption}" />
+                                <TextBlock x:Name="TimeText" Style="{StaticResource Subtitle}" Text="–" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="통신 속도" Style="{StaticResource Caption}" />
+                                <TextBlock x:Name="SpeedText" Style="{StaticResource Subtitle}" Text="–" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 단계 -->
+                        <ItemsControl x:Name="StepList" Margin="0,16,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,4,0" ToolTip="{Binding Name}">
+                                        <Border Height="4" CornerRadius="2" Background="{Binding BarBrush}" Margin="0,0,0,8" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Icon}" Foreground="{Binding IconBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,4,0" />
+                                            <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{Binding TextBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding TimeText}" Style="{StaticResource Caption}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Style="{StaticResource Card}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="기록" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                            <CheckBox x:Name="FollowBox" Grid.Column="1" Content="끝 따라가기" IsChecked="True" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Content="복사" Padding="12,4" Click="OnCopyLog" ToolTip="기록 전체 복사" />
+                        </Grid>
+                        <ListBox x:Name="LogList" Grid.Row="1" BorderThickness="0" Background="Transparent"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                 ScrollViewer.ScrollChanged="OnLogScroll">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72" />
+                                            <ColumnDefinition Width="44" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding LevelText}" Foreground="{Binding Brush}" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- 하단: 예상 시간 · 주요 행동 -->
+        <Grid Grid.Row="2" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" VerticalAlignment="Center" FontSize="14" />
+            <Button x:Name="StartButton" Grid.Column="1" MinWidth="200" Height="44" FontSize="14" FontWeight="SemiBold"
+                    Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작 (F5)" />
+        </Grid>
+    </Grid>
+</Window>

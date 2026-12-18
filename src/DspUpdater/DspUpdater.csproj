@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>DspUpdater</RootNamespace>
+    <AssemblyName>DspUpdater</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>DSP Updater</Product>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+    <!-- Fluent ThemeMode (실험 API 경고) -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- CI가 -p:BuildChannel=release|dev 로 넘김. 그 외는 로컬 빌드 (자동 업데이트 안 함) -->
+    <BuildChannel Condition="'$(BuildChannel)' == ''">local</BuildChannel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildChannel" Value="$(BuildChannel)" />
+  </ItemGroup>
+
+  <!-- 1단 로더 · 플래시 커널 (firmware/bin, CCS 빌드 결과). 있으면 exe에 포함 -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\firmware\bin\stage1.bin" LogicalName="Loaders.stage1.bin" Condition="Exists('..\..\firmware\bin\stage1.bin')" />
+    <EmbeddedResource Include="..\..\firmware\bin\kernel.bin" LogicalName="Loaders.kernel.bin" Condition="Exists('..\..\firmware\bin\kernel.bin')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DspUpdater.Core\DspUpdater.Core.csproj" />
+  </ItemGroup>
+
+</Project>

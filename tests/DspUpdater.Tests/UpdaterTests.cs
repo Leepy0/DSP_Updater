@@ -1,0 +1,233 @@
+using System.Text;
+using DspUpdater.Core;
+
+namespace DspUpdater.Tests;
+
+public class CrcTests
+{
+    [Fact]
+    public void Crc16_CcittFalse_CheckValue() =>
+        Assert.Equal(0x29B1, Crc.Crc16(Encoding.ASCII.GetBytes("123456789")));
+
+    [Fact]
+    public void Crc32_Words_MatchesByteCrc()
+    {
+        // "12345678"을 하위 바이트 먼저 워드로 → 표준 CRC32("12345678") = 0x9AE0DAAF
+        byte[] b = Encoding.ASCII.GetBytes("12345678");
+        ushort[] w = Enumerable.Range(0, 4).Select(i => (ushort)(b[2 * i] | (b[2 * i + 1] << 8))).ToArray();
+        Assert.Equal(0x9AE0DAAFu, Crc.Crc32Words(w));
+    }
+}
+
+public class ClockTests
+{
+    [Fact]
+    public void Pll_20MHz_Gives100MHz() => Assert.Equal(10, F2808.PllDiv(20, 100));
+
+    [Theory]
+    [InlineData(115200, 108)]
+    [InlineData(230400, 53)]
+    [InlineData(460800, 26)]
+    public void Brr_At100MHz(int baud, int brr)
+    {
+        var (b, _, err) = F2808.Brr(100e6, baud);
+        Assert.Equal(brr, b);
+        Assert.True(Math.Abs(err) < 1);
+    }
+}
+
+public class ImageTests
+{
+    [Fact]
+    public void BootTable_RoundTrip()
+    {
+        var bt = new BootTable(0x3F7FF6, new[] { new Block(0x8000, new ushort[] { 1, 2, 3 }), new Block(0x3E8000, new ushort[] { 0xABCD }) });
+        byte[] s = bt.ToStream();
+        Assert.Equal(0xAA, s[0]);
+        Assert.Equal(0x08, s[1]);
+        BootTable back = BootTable.Parse(s);
+        Assert.Equal(bt.Entry, back.Entry);
+        Assert.Equal(2, back.Blocks.Count);
+        Assert.Equal(new ushort[] { 1, 2, 3 }, back.Blocks[0].Words);
+    }
+
+    [Fact]
+    public void BootTable_Ascii()
+    {
+        var bt = new BootTable(0x8000, new[] { new Block(0x8000, new ushort[] { 0x1234 }) });
+        string ascii = "\u0002 $A0000,\r\n" + string.Join(" ", bt.ToStream().Select(b => b.ToString("X2"))) + "\r\n\u0003";
+        FirmwareImage img = FirmwareImage.FromBytes(Encoding.ASCII.GetBytes(ascii));
+        Assert.Equal(ImageFormat.BootTableAscii, img.Format);
+        Assert.Equal((ushort)0x1234, img.WordAt(0x8000));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IntelHex_WordAddress_DetectsByteOrder(bool lsbFirst)
+    {
+        var words = new SortedDictionary<uint, ushort> { [0x3E8000] = 0x1234, [0x3E8001] = 0x5678, [0x3F7FF6] = 0x007E, [0x3F7FF7] = 0x8000 };
+        string hex = TestImages.IntelHex(words, lsbFirst);
+        FirmwareImage img = FirmwareImage.FromBytes(Encoding.ASCII.GetBytes(hex));
+        Assert.Equal(lsbFirst, img.ByteSwapped);
+        Assert.Equal((ushort)0x1234, img.WordAt(0x3E8000));
+        Assert.Equal((ushort)0x007E, img.WordAt(0x3F7FF6));
+        Assert.DoesNotContain(img.Validate(), i => i.IsError);
+    }
+
+    [Fact]
+    public void Validate_RejectsCsmZeroAndMissingEntry()
+    {
+        var words = new SortedDictionary<uint, ushort> { [0x3E8000] = 1, [0x3F7FF8] = 0 };
+        FirmwareImage img = FirmwareImage.FromBytes(Encoding.ASCII.GetBytes(TestImages.IntelHex(words, false)));
+        var errors = img.Validate().Where(i => i.IsError).ToList();
+        Assert.Equal(2, errors.Count);
+    }
+}
+
+public class SessionTests
+{
+    private static (SimulatedDevice Dev, UpdateSession Session, FirmwareImage Image) Make(UpdateOptions opt, int imageWords = 0x10000)
+    {
+        LoaderSet loaders = TestImages.Loaders();
+        FirmwareImage image = TestImages.App(imageWords);
+        var dev = new SimulatedDevice(loaders.Stage1.Entry, loaders.Kernel.Entry, opt.OscMHz, opt.RomBaud);
+        return (dev, new UpdateSession(dev, loaders, image, opt), image);
+    }
+
+    private static void AssertFlashMatches(SimulatedDevice dev, FirmwareImage image)
+    {
+        for (uint a = F2808.FlashStart; a <= F2808.FlashEnd; a++)
+        {
+            ushort expected = image.WordAt(a) ?? 0xFFFF;
+            Assert.True(expected == dev.Flash[a - F2808.FlashStart], $"0x{a:X6}: 기대 0x{expected:X4}, 실제 0x{dev.Flash[a - F2808.FlashStart]:X4}");
+        }
+    }
+
+    [Fact]
+    public void FullUpdate_115200()
+    {
+        var (dev, s, img) = Make(new UpdateOptions());
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.Equal(115200, r.Baud);
+        Assert.Equal(4, dev.EraseCount);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void FullUpdate_460800_WithDroppedResponses()
+    {
+        var (dev, s, img) = Make(new UpdateOptions { TargetBaud = 460800 });
+        dev.DropEveryNthResponse = 7;
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.Equal(460800, r.Baud);
+        Assert.True(r.Retries > 0);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void FallsBackWhenTransceiverTooSlow()
+    {
+        var (dev, s, img) = Make(new UpdateOptions { TargetBaud = 460800 });
+        dev.MaxBaud = 250000;
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.Equal(115200, r.Baud);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void SkipsBlankBlocks()
+    {
+        var (dev, s, img) = Make(new UpdateOptions(), imageWords: 0x3000);
+        s.Run(CancellationToken.None);
+        Assert.True(dev.ProgramCount < 0x10000 / 512);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void Cancel_StopsBeforeDevice()
+    {
+        var (_, s, _) = Make(new UpdateOptions());
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => s.Run(cts.Token));
+        Assert.False(s.FlashTouched);
+    }
+
+    [Fact]
+    public void KernelConfig_PatchedWithSysclk()
+    {
+        var (dev, s, _) = Make(new UpdateOptions());
+        s.Run(CancellationToken.None);
+        Assert.Equal(F2808.KernelConfigMagic, dev.Ram(F2808.KernelConfigAddr));
+        Assert.Equal((ushort)(100000 & 0xFFFF), dev.Ram(F2808.KernelConfigAddr + 1));
+        Assert.Equal((ushort)(100000 >> 16), dev.Ram(F2808.KernelConfigAddr + 2));
+    }
+}
+
+internal static class TestImages
+{
+    public static LoaderSet Loaders()
+    {
+        var cfg = new ushort[64];
+        cfg[0] = F2808.Stage1ConfigMagic;
+        var stage1 = new BootTable(F2808.Stage1ConfigAddr + 0x40, new[]
+        {
+            new Block(F2808.Stage1ConfigAddr, cfg),
+            new Block(F2808.Stage1ConfigAddr + 0x40, Enumerable.Range(0, 300).Select(i => (ushort)(i * 7)).ToArray()),
+        });
+        var kernel = new BootTable(0x8000, new[]
+        {
+            new Block(0x8000, Enumerable.Range(0, 3000).Select(i => i == 0 ? F2808.KernelConfigMagic : (ushort)(i * 13)).ToArray()),
+            new Block(0xA000, Enumerable.Range(0, 1200).Select(i => (ushort)i).ToArray()),
+        });
+        return new LoaderSet(BootTable.Parse(stage1.ToStream()), BootTable.Parse(kernel.ToStream()), "test");
+    }
+
+    /// <summary>플래시 앞쪽부터 words개 + 진입점, 일부 0xFFFF 구간 포함</summary>
+    public static FirmwareImage App(int words)
+    {
+        var rnd = new Random(42);
+        var map = new SortedDictionary<uint, ushort>();
+        for (uint i = 0; i < words && F2808.FlashStart + i < F2808.EntryPoint; i++)
+            map[F2808.FlashStart + i] = (i / 512) % 5 == 3 ? (ushort)0xFFFF : (ushort)rnd.Next(0, 0xFFFF);
+        map[F2808.EntryPoint] = 0x007E;
+        map[F2808.EntryPoint + 1] = 0x8000;
+        return FirmwareImage.FromBytes(Encoding.ASCII.GetBytes(IntelHex(map, false)));
+    }
+
+    /// <summary>hex2000 -i -romwidth 16 모양: 워드 주소, 레코드당 8워드</summary>
+    public static string IntelHex(SortedDictionary<uint, ushort> words, bool lsbFirst)
+    {
+        var sb = new StringBuilder();
+        uint upper = uint.MaxValue;
+        var list = words.ToList();
+        int i = 0;
+        while (i < list.Count)
+        {
+            uint start = list[i].Key;
+            var chunk = new List<ushort>();
+            while (i < list.Count && chunk.Count < 8 && list[i].Key == start + (uint)chunk.Count && (list[i].Key >> 16) == (start >> 16))
+                chunk.Add(list[i++].Value);
+            if (start >> 16 != upper)
+            {
+                upper = start >> 16;
+                Line(sb, 0, 4, new[] { (byte)(upper >> 8), (byte)upper });
+            }
+            var data = chunk.SelectMany(w => lsbFirst ? new[] { (byte)w, (byte)(w >> 8) } : new[] { (byte)(w >> 8), (byte)w }).ToArray();
+            Line(sb, (ushort)start, 0, data);
+        }
+        Line(sb, 0, 1, Array.Empty<byte>());
+        return sb.ToString();
+    }
+
+    private static void Line(StringBuilder sb, ushort addr, byte type, byte[] data)
+    {
+        var rec = new List<byte> { (byte)data.Length, (byte)(addr >> 8), (byte)addr, type };
+        rec.AddRange(data);
+        byte sum = 0;
+        foreach (byte b in rec) sum += b;
+        rec.Add((byte)(0x100 - sum));
+        sb.Append(':').Append(Convert.ToHexString(rec.ToArray())).Append("\r\n");
+    }
+}

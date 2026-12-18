@@ -1,0 +1,15 @@
+bin/
+obj/
+!firmware/bin/
+publish/
+*.user
+.vs/
+Debug/
+Release/
+*.out
+*.map
+.ccsproject
+.cproject
+.launches/
+.settings/
+targetConfigs/

@@ -1,0 +1,48 @@
+# DSP Updater
+
+TMS320F2808 장비를 **지금의 RS232 케이블과 부트 점퍼 그대로** 30초 안에 펌웨어 업데이트하는 Windows 프로그램입니다.
+SDFlash 직렬(19200 bps, 약 5분)을 대체합니다.
+
+## 받기
+
+최신 버전: **[DspUpdater.exe](https://github.com/Leepy0/DspUpdater/releases/latest/download/DspUpdater.exe)** (Windows x64, 설치 없이 실행)
+
+프로그램은 시작할 때 새 버전을 확인하고, 받아 두면 닫을 때 바뀝니다. 정보(ⓘ) 창에서 직접 확인 · 되돌리기를 할 수 있습니다.
+
+## 쓰는 법
+
+1. 펌웨어 파일을 선택합니다 (hex2000 부트 테이블 `.bin`/`.txt` 또는 Intel HEX).
+2. COM 포트와 통신 속도를 고릅니다. 115,200 bps는 어떤 보드에서도 동작하고, 230,400 · 460,800 bps는 RS232 트랜시버가 지원해야 합니다(안 되면 자동으로 내려감).
+3. 케이블을 장치에 꽂고 **업데이트 시작**을 누른 뒤 장치 전원을 켭니다.
+4. 완료되면 케이블을 빼고 전원을 다시 켭니다.
+
+중간에 끊겨도 케이블을 꽂은 채로 다시 하면 복구됩니다 (ROM 부트는 지워지지 않고, 진입점을 마지막에 씀).
+
+## 동작 방식
+
+ROM SCI 부트 → 1단 로더(PLL 100 MHz, 보율 전환) → RAM 플래시 커널 → erase · program · CRC32 검증 → 진입점 기록.
+장치 플래시를 한 워드도 더 쓰지 않습니다. 자세한 절차와 프레임 형식은 [docs/protocol.md](docs/protocol.md).
+
+| 통신 속도 | 예상 시간 (128 KB 전체) |
+|---|---|
+| 115,200 bps | 약 27초 |
+| 230,400 bps | 약 21초 |
+| 460,800 bps | 약 18초 |
+
+지우기(섹터당 일반 2초, 최대 15초)가 공통 변수입니다. 지금은 블록마다 응답을 기다리며 쓰므로, 지우는 동안 미리 받기 · 쓰기와 수신 병행(2차 개선)을 넣으면 115,200 bps에서도 약 16~20초로 줄어듭니다.
+
+## 구성
+
+| 경로 | 내용 |
+|---|---|
+| `src/DspUpdater.Core` | 이미지 변환 · 검사, 프레임, 업데이트 절차 (플랫폼 무관) |
+| `src/DspUpdater` | WPF 프로그램, 자동 업데이트 |
+| `tests/DspUpdater.Tests` | 가상 장치(ROM + 1단 로더 + 커널)로 전체 업데이트 시험 |
+| `firmware/` | 1단 로더 · 플래시 커널 C 소스 ([빌드 방법](firmware/README.md)) |
+| `docs/mockups/` | UI 목업 |
+
+## 개발 · 배포
+
+- `main`에 push하면 테스트 후 `dev` 테스트 빌드(prerelease)를 갱신합니다. 자동 업데이트 대상이 아닙니다.
+- 정식 배포: `DspUpdater.csproj`의 `<Version>`을 올리고 Actions › Build EXE › Run workflow에서 **정식 배포**를 체크합니다. `DspUpdater.exe`, `.sha256`, `DspUpdater.json`(업데이트 매니페스트)이 Latest 릴리스로 올라갑니다.
+- 자동 업데이트는 `github.com/.../releases/latest/download/DspUpdater.json`을 먼저 확인하므로 api.github.com이 막힌 사내망에서도 동작합니다.

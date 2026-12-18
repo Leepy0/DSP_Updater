@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/DspUpdater.Core/DspUpdater.Core.csproj" />
+  <Project Path="src/DspUpdater/DspUpdater.csproj" />
+  <Project Path="tests/DspUpdater.Tests/DspUpdater.Tests.csproj" />
+</Solution>
