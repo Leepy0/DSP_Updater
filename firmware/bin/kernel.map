@@ -1,10 +1,10 @@
 ******************************************************************************
              TMS320C2000 Linker Unix v22.6.1                   
 ******************************************************************************
->> Linked Sun Dec 20 03:54:59 2026
+>> Linked Sun Dec 20 12:42:39 2026
 
 OUTPUT FILE NAME:   <build/kernel.out>
-ENTRY POINT SYMBOL: "_c_int00"  address: 000089cd
+ENTRY POINT SYMBOL: "_c_int00"  address: 000089ee
 
 
 MEMORY CONFIGURATION
@@ -13,7 +13,7 @@ MEMORY CONFIGURATION
 ----------------------  --------  ---------  --------  --------  ----  --------
 PAGE 0:
   KCFG                  00008000   00000010  00000003  0000000d  RWIX
-  KPROG                 00008010   000037f0  00000b86  00002c6a  RWIX
+  KPROG                 00008010   000037f0  00000c2b  00002bc5  RWIX
 
 PAGE 1:
   M0                    00000040   000003c0  0000021f  000001a1  RWIX
@@ -76,43 +76,47 @@ section   page    origin      length       input sections
 kcfg       0    00008000    00000003     
                   00008000    00000003     kernel.obj (kcfg)
 
-.text      0    00008010    00000b58     
-                  00008010    0000026a     kernel.obj (.text)
-                  0000827a    00000238     proto.obj (.text)
-                  000084b2    00000107     rts2800_ml.lib : ll_div28.asm.obj (.text)
-                  000085b9    000000a9     Flash2808_API_V302.lib : Flash28_Prog.obj (.text)
-                  00008662    000000a2                            : Flash28_Erase.obj (.text)
-                  00008704    0000009a                            : Flash28_Erase_Pulse.obj (.text)
-                  0000879e    00000084                            : Flash28_Internals.obj (.text)
-                  00008822    0000007f                            : Flash28_Prog_Pulse.obj (.text)
-                  000088a1    0000007d                            : Flash28_Compact_Pulse.obj (.text)
-                  0000891e    0000005b                            : Flash28_EraseSector.obj (.text)
-                  00008979    00000054                            : Flash28_CompactSector.obj (.text)
-                  000089cd    00000054     rts2800_ml.lib : boot28.asm.obj (.text)
-                  00008a21    00000041     Flash2808_API_V302.lib : Flash28_ClearLoop.obj (.text)
-                  00008a62    00000033                            : Flash28_ClearSector.obj (.text)
-                  00008a95    00000029     rts2800_ml.lib : exit.c.obj (.text)
-                  00008abe    00000024     Flash2808_API_V302.lib : Flash28_Init.obj (.text)
-                  00008ae2    00000024     rts2800_ml.lib : cpy_tbl.c.obj (.text)
-                  00008b06    0000001d                    : memcpy.c.obj (.text)
-                  00008b23    00000014     Flash2808_API_V302.lib : Flash28_Utils.obj (.text)
-                  00008b37    00000011     rts2800_ml.lib : args_main.c.obj (.text)
-                  00008b48    0000000d     Flash2808_API_V302.lib : Flash28_Delay.obj (.text)
-                  00008b55    00000009     rts2800_ml.lib : _lock.c.obj (.text)
-                  00008b5e    00000007     Flash2808_API_V302.lib : Flash28_DisInt.obj (.text)
-                  00008b65    00000002     rts2800_ml.lib : pre_init.c.obj (.text)
-                  00008b67    00000001                    : startup.c.obj (.text)
+.text      0    00008010    00000bed     
+                  00008010    00000291     kernel.obj (.text)
+                  000082a1    00000232     proto.obj (.text)
+                  000084d3    00000107     rts2800_ml.lib : ll_div28.asm.obj (.text)
+                  000085da    000000a9     Flash2808_API_V302.lib : Flash28_Prog.obj (.text)
+                  00008683    000000a2                            : Flash28_Erase.obj (.text)
+                  00008725    0000009a                            : Flash28_Erase_Pulse.obj (.text)
+                  000087bf    00000084                            : Flash28_Internals.obj (.text)
+                  00008843    0000007f                            : Flash28_Prog_Pulse.obj (.text)
+                  000088c2    0000007d                            : Flash28_Compact_Pulse.obj (.text)
+                  0000893f    0000005b                            : Flash28_EraseSector.obj (.text)
+                  0000899a    00000054                            : Flash28_CompactSector.obj (.text)
+                  000089ee    00000054     rts2800_ml.lib : boot28.asm.obj (.text)
+                  00008a42    00000047     Flash2808_API_V302.lib : Flash28_DepCompactSector.obj (.text)
+                  00008a89    00000041                            : Flash28_ClearLoop.obj (.text)
+                  00008aca    00000033                            : Flash28_ClearSector.obj (.text)
+                  00008afd    0000002a                            : Flash28_DepRecover.obj (.text)
+                  00008b27    00000029     rts2800_ml.lib : exit.c.obj (.text)
+                  00008b50    00000024     Flash2808_API_V302.lib : Flash28_Init.obj (.text)
+                  00008b74    00000024     rts2800_ml.lib : cpy_tbl.c.obj (.text)
+                  00008b98    0000001d                    : memcpy.c.obj (.text)
+                  00008bb5    00000014     Flash2808_API_V302.lib : Flash28_Utils.obj (.text)
+                  00008bc9    00000011     rts2800_ml.lib : args_main.c.obj (.text)
+                  00008bda    0000000d     Flash2808_API_V302.lib : Flash28_Delay.obj (.text)
+                  00008be7    00000009     rts2800_ml.lib : _lock.c.obj (.text)
+                  00008bf0    00000007     Flash2808_API_V302.lib : Flash28_DisInt.obj (.text)
+                  00008bf7    00000003                            : Flash28_Version_Hex.obj (.text)
+                  00008bfa    00000002     rts2800_ml.lib : pre_init.c.obj (.text)
+                  00008bfc    00000001                    : startup.c.obj (.text)
 
-.cinit     0    00008b68    0000001a     
-                  00008b68    0000000e     rts2800_ml.lib : exit.c.obj (.cinit)
-                  00008b76    00000005                    : _lock.c.obj (.cinit:__lock)
-                  00008b7b    00000005                    : _lock.c.obj (.cinit:__unlock)
-                  00008b80    00000002     --HOLE-- [fill = 0]
+.cinit     0    00008c22    0000001a     
+                  00008c22    0000000e     rts2800_ml.lib : exit.c.obj (.cinit)
+                  00008c30    00000005                    : _lock.c.obj (.cinit:__lock)
+                  00008c35    00000005                    : _lock.c.obj (.cinit:__unlock)
+                  00008c3a    00000002     --HOLE-- [fill = 0]
 
 .pinit     0    00008010    00000000     UNINITIALIZED
 
-.econst    0    00008b82    00000014     
-                  00008b82    00000014     Flash2808_API_V302.lib : Flash28_Erase.obj (.econst)
+.econst    0    00008bfe    00000024     
+                  00008bfe    00000014     Flash2808_API_V302.lib : Flash28_Erase.obj (.econst)
+                  00008c12    00000010                            : Flash28_DepRecover.obj (.econst)
 
 dspu_buf   1    00000040    00000205     UNINITIALIZED
                   00000040    00000205     proto.obj (dspu_buf)
@@ -313,10 +317,10 @@ MODULE SUMMARY
        ------                           ----   ----------------   ------------------
     build/kernel/
        DSP280x_GlobalVariableDefs.obj   0      0                  2336              
-       proto.obj                        568    0                  521               
-       kernel.obj                       618    3                  12                
+       proto.obj                        562    0                  521               
+       kernel.obj                       657    3                  12                
     +--+--------------------------------+------+------------------+--------------------+
-       Total:                           1186   3                  2869              
+       Total:                           1219   3                  2869              
                                                                                     
     /home/runner/work/_temp/ti/cgt/ti-cgt-c2000_22.6.1.LTS/lib/rts2800_ml.lib
        ll_div28.asm.obj                 263    0                  0                 
@@ -340,18 +344,21 @@ MODULE SUMMARY
        Flash28_Compact_Pulse.obj        125    0                  0                 
        Flash28_EraseSector.obj          91     0                  0                 
        Flash28_CompactSector.obj        84     0                  0                 
+       Flash28_DepCompactSector.obj     71     0                  0                 
        Flash28_ClearLoop.obj            65     0                  0                 
+       Flash28_DepRecover.obj           42     16                 0                 
        Flash28_ClearSector.obj          51     0                  0                 
        Flash28_Init.obj                 36     0                  0                 
        Flash28_Utils.obj                20     0                  0                 
        Flash28_Delay.obj                13     0                  0                 
        Flash28_DisInt.obj               7      0                  0                 
+       Flash28_Version_Hex.obj          3      0                  0                 
     +--+--------------------------------+------+------------------+--------------------+
-       Total:                           1236   20                 0                 
+       Total:                           1352   36                 0                 
                                                                                     
        Stack:                           0      0                  768               
     +--+--------------------------------+------+------------------+--------------------+
-       Grand Total:                     2904   47                 3647              
+       Grand Total:                     3053   63                 3647              
 
 
 GLOBAL DATA SYMBOLS: SORTED BY DATA PAGE
@@ -459,11 +466,11 @@ GLOBAL SYMBOLS: SORTED ALPHABETICALLY BY Name
 page  address   name                            
 ----  -------   ----                            
 0     00008010  .text                           
-0     00008a95  C$$EXIT                         
-0     000084b2  LL$$DIV                         
-0     000084ee  LL$$MOD                         
-0     00008528  ULL$$DIV                        
-0     00008557  ULL$$MOD                        
+0     00008b27  C$$EXIT                         
+0     000084d3  LL$$DIV                         
+0     0000850f  LL$$MOD                         
+0     00008549  ULL$$DIV                        
+0     00008578  ULL$$MOD                        
 1     00000b00  _AdcMirror                      
 1     00007100  _AdcRegs                        
 1     00000c00  _CpuTimer0Regs                  
@@ -494,30 +501,33 @@ page  address   name
 1     00006940  _EPwm6Regs                      
 1     00006b00  _EQep1Regs                      
 1     00006b40  _EQep2Regs                      
-0     00008a62  _Fl2808_ClearSector             
-0     00008979  _Fl2808_CompactSector           
-0     0000891e  _Fl2808_EraseSector             
-0     00008abe  _Fl2808_Init                    
-0     00008a21  _Fl28x_ClearLoop                
-0     00008800  _Fl28x_ClosePulse               
-0     000088db  _Fl28x_CompactPulse             
-0     000088a1  _Fl28x_CompactVerify            
-0     00008b48  _Fl28x_Delay                    
-0     00008b5e  _Fl28x_DisableInt               
-0     00008b2b  _Fl28x_DisableNMI               
-0     000087ab  _Fl28x_EnterCmdMode             
-0     0000874c  _Fl28x_ErasePulse               
-0     00008704  _Fl28x_EraseVerify              
-0     000087d0  _Fl28x_FlashRegSleep            
-0     0000879e  _Fl28x_LeaveCmdMode             
-0     00008817  _Fl28x_MaskAll                  
-0     000087ef  _Fl28x_OpenPulse                
-0     0000885f  _Fl28x_ProgPulse                
-0     00008822  _Fl28x_ProgVerify               
-0     00008b62  _Fl28x_RestoreInt               
-0     00008b23  _Fl28x_WatchDogDisable          
-0     00008662  _Flash2808_Erase                
-0     000085b9  _Flash2808_Program              
+0     00008aca  _Fl2808_ClearSector             
+0     0000899a  _Fl2808_CompactSector           
+0     0000893f  _Fl2808_EraseSector             
+0     00008b50  _Fl2808_Init                    
+0     00008a89  _Fl28x_ClearLoop                
+0     00008821  _Fl28x_ClosePulse               
+0     000088fc  _Fl28x_CompactPulse             
+0     000088c2  _Fl28x_CompactVerify            
+0     00008bda  _Fl28x_Delay                    
+0     00008a42  _Fl28x_DepRecoverCompactSector  
+0     00008bf0  _Fl28x_DisableInt               
+0     00008bbd  _Fl28x_DisableNMI               
+0     000087cc  _Fl28x_EnterCmdMode             
+0     0000876d  _Fl28x_ErasePulse               
+0     00008725  _Fl28x_EraseVerify              
+0     000087f1  _Fl28x_FlashRegSleep            
+0     000087bf  _Fl28x_LeaveCmdMode             
+0     00008838  _Fl28x_MaskAll                  
+0     00008810  _Fl28x_OpenPulse                
+0     00008880  _Fl28x_ProgPulse                
+0     00008843  _Fl28x_ProgVerify               
+0     00008bf4  _Fl28x_RestoreInt               
+0     00008bb5  _Fl28x_WatchDogDisable          
+0     00008bf7  _Flash2808_APIVersionHex        
+0     00008afd  _Flash2808_DepRecover           
+0     00008683  _Flash2808_Erase                
+0     000085da  _Flash2808_Program              
 1     00000a80  _FlashRegs                      
 1     00000248  _Flash_CPUScaleFactor           
 1     0000024a  _Flash_CallbackPtr              
@@ -545,42 +555,42 @@ abs   ffffffff  ___TI_prof_data_size
 abs   ffffffff  ___TI_prof_data_start           
 abs   ffffffff  ___binit__                      
 abs   ffffffff  ___c_args__                     
-0     00008b68  ___cinit__                      
-0     00008b68  ___etext__                      
+0     00008c22  ___cinit__                      
+0     00008bfd  ___etext__                      
 abs   ffffffff  ___pinit__                      
 0     00008010  ___text__                       
-0     00008b37  __args_main                     
+0     00008bc9  __args_main                     
 1     0000025c  __lock                          
-0     00008b5d  __nop                           
-0     00008b59  __register_lock                 
-0     00008b55  __register_unlock               
+0     00008bef  __nop                           
+0     00008beb  __register_lock                 
+0     00008be7  __register_unlock               
 1     00000400  __stack                         
-0     00008b67  __system_post_cinit             
-0     00008b65  __system_pre_init               
+0     00008bfc  __system_post_cinit             
+0     00008bfa  __system_pre_init               
 1     0000025e  __unlock                        
-0     00008a95  _abort                          
-0     000089cd  _c_int00                        
-0     00008ae2  _copy_in                        
-0     000082ec  _crc16_byte                     
-0     00008496  _crc32_words                    
-0     00008a97  _exit                           
+0     00008b27  _abort                          
+0     000089ee  _c_int00                        
+0     00008b74  _copy_in                        
+0     00008313  _crc16_byte                     
+0     000084b7  _crc32_words                    
+0     00008b29  _exit                           
 1     0000025a  _g_go_addr                      
 1     00000258  _g_new_brr                      
 0     00008000  _kcfg                           
 0     00008018  _main                           
-0     00008b06  _memcpy                         
-0     000083d1  _proto_loop                     
-0     000082e4  _sci_drain                      
-0     000082c1  _sci_get                        
-0     000082aa  _sci_get_brr                    
-0     000082a0  _sci_init_fifo                  
-0     00008296  _sci_put                        
-0     0000828e  _sci_set_brr                    
-0     0000827e  _timer_init                     
-0     0000827a  _timer_now                      
+0     00008b98  _memcpy                         
+0     000083f8  _proto_loop                     
+0     0000830b  _sci_drain                      
+0     000082e8  _sci_get                        
+0     000082d1  _sci_get_brr                    
+0     000082c7  _sci_init_fifo                  
+0     000082bd  _sci_put                        
+0     000082b5  _sci_set_brr                    
+0     000082a5  _timer_init                     
+0     000082a1  _timer_now                      
 abs   ffffffff  binit                           
-0     00008b68  cinit                           
-0     00008b68  etext                           
+0     00008c22  cinit                           
+0     00008bfd  etext                           
 abs   ffffffff  pinit                           
 
 
@@ -592,61 +602,64 @@ page  address   name
 0     00008010  .text                           
 0     00008010  ___text__                       
 0     00008018  _main                           
-0     0000827a  _timer_now                      
-0     0000827e  _timer_init                     
-0     0000828e  _sci_set_brr                    
-0     00008296  _sci_put                        
-0     000082a0  _sci_init_fifo                  
-0     000082aa  _sci_get_brr                    
-0     000082c1  _sci_get                        
-0     000082e4  _sci_drain                      
-0     000082ec  _crc16_byte                     
-0     000083d1  _proto_loop                     
-0     00008496  _crc32_words                    
-0     000084b2  LL$$DIV                         
-0     000084ee  LL$$MOD                         
-0     00008528  ULL$$DIV                        
-0     00008557  ULL$$MOD                        
-0     000085b9  _Flash2808_Program              
-0     00008662  _Flash2808_Erase                
-0     00008704  _Fl28x_EraseVerify              
-0     0000874c  _Fl28x_ErasePulse               
-0     0000879e  _Fl28x_LeaveCmdMode             
-0     000087ab  _Fl28x_EnterCmdMode             
-0     000087d0  _Fl28x_FlashRegSleep            
-0     000087ef  _Fl28x_OpenPulse                
-0     00008800  _Fl28x_ClosePulse               
-0     00008817  _Fl28x_MaskAll                  
-0     00008822  _Fl28x_ProgVerify               
-0     0000885f  _Fl28x_ProgPulse                
-0     000088a1  _Fl28x_CompactVerify            
-0     000088db  _Fl28x_CompactPulse             
-0     0000891e  _Fl2808_EraseSector             
-0     00008979  _Fl2808_CompactSector           
-0     000089cd  _c_int00                        
-0     00008a21  _Fl28x_ClearLoop                
-0     00008a62  _Fl2808_ClearSector             
-0     00008a95  C$$EXIT                         
-0     00008a95  _abort                          
-0     00008a97  _exit                           
-0     00008abe  _Fl2808_Init                    
-0     00008ae2  _copy_in                        
-0     00008b06  _memcpy                         
-0     00008b23  _Fl28x_WatchDogDisable          
-0     00008b2b  _Fl28x_DisableNMI               
-0     00008b37  __args_main                     
-0     00008b48  _Fl28x_Delay                    
-0     00008b55  __register_unlock               
-0     00008b59  __register_lock                 
-0     00008b5d  __nop                           
-0     00008b5e  _Fl28x_DisableInt               
-0     00008b62  _Fl28x_RestoreInt               
-0     00008b65  __system_pre_init               
-0     00008b67  __system_post_cinit             
-0     00008b68  ___cinit__                      
-0     00008b68  ___etext__                      
-0     00008b68  cinit                           
-0     00008b68  etext                           
+0     000082a1  _timer_now                      
+0     000082a5  _timer_init                     
+0     000082b5  _sci_set_brr                    
+0     000082bd  _sci_put                        
+0     000082c7  _sci_init_fifo                  
+0     000082d1  _sci_get_brr                    
+0     000082e8  _sci_get                        
+0     0000830b  _sci_drain                      
+0     00008313  _crc16_byte                     
+0     000083f8  _proto_loop                     
+0     000084b7  _crc32_words                    
+0     000084d3  LL$$DIV                         
+0     0000850f  LL$$MOD                         
+0     00008549  ULL$$DIV                        
+0     00008578  ULL$$MOD                        
+0     000085da  _Flash2808_Program              
+0     00008683  _Flash2808_Erase                
+0     00008725  _Fl28x_EraseVerify              
+0     0000876d  _Fl28x_ErasePulse               
+0     000087bf  _Fl28x_LeaveCmdMode             
+0     000087cc  _Fl28x_EnterCmdMode             
+0     000087f1  _Fl28x_FlashRegSleep            
+0     00008810  _Fl28x_OpenPulse                
+0     00008821  _Fl28x_ClosePulse               
+0     00008838  _Fl28x_MaskAll                  
+0     00008843  _Fl28x_ProgVerify               
+0     00008880  _Fl28x_ProgPulse                
+0     000088c2  _Fl28x_CompactVerify            
+0     000088fc  _Fl28x_CompactPulse             
+0     0000893f  _Fl2808_EraseSector             
+0     0000899a  _Fl2808_CompactSector           
+0     000089ee  _c_int00                        
+0     00008a42  _Fl28x_DepRecoverCompactSector  
+0     00008a89  _Fl28x_ClearLoop                
+0     00008aca  _Fl2808_ClearSector             
+0     00008afd  _Flash2808_DepRecover           
+0     00008b27  C$$EXIT                         
+0     00008b27  _abort                          
+0     00008b29  _exit                           
+0     00008b50  _Fl2808_Init                    
+0     00008b74  _copy_in                        
+0     00008b98  _memcpy                         
+0     00008bb5  _Fl28x_WatchDogDisable          
+0     00008bbd  _Fl28x_DisableNMI               
+0     00008bc9  __args_main                     
+0     00008bda  _Fl28x_Delay                    
+0     00008be7  __register_unlock               
+0     00008beb  __register_lock                 
+0     00008bef  __nop                           
+0     00008bf0  _Fl28x_DisableInt               
+0     00008bf4  _Fl28x_RestoreInt               
+0     00008bf7  _Flash2808_APIVersionHex        
+0     00008bfa  __system_pre_init               
+0     00008bfc  __system_post_cinit             
+0     00008bfd  ___etext__                      
+0     00008bfd  etext                           
+0     00008c22  ___cinit__                      
+0     00008c22  cinit                           
 1     00000248  _Flash_CPUScaleFactor           
 1     0000024a  _Flash_CallbackPtr              
 1     00000252  ___TI_enable_exit_profile_output
@@ -713,4 +726,4 @@ abs   ffffffff  ___pinit__
 abs   ffffffff  binit                           
 abs   ffffffff  pinit                           
 
-[124 symbols]
+[127 symbols]
