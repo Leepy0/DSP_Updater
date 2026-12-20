@@ -38,7 +38,7 @@ public static class ObjectFile
         ushort target = U16(d, 20);
         uint symPtr = U32(d, 8), nsym = U32(d, 12);
         if (target != CoffTargetC2800)
-            throw new InvalidDataException($"C28x용 .out 아님 (대상 ID 0x{target:X4}") · F2808 프로젝트 빌드 결과인지 확인");
+            throw new InvalidDataException($"C28x용 .out 아님 (대상 ID 0x{target:X4}) · F2808 프로젝트 빌드 결과인지 확인");
         if ((flags & 0x0200) != 0) throw new InvalidDataException("빅 엔디언 COFF 미지원");
         if ((flags & 0x0002) == 0) throw new InvalidDataException("링크 전 오브젝트 파일 · 링커가 만든 .out 선택");
 
@@ -89,7 +89,7 @@ public static class ObjectFile
         if (d[5] != 1) throw new InvalidDataException("빅 엔디언 ELF 미지원");
         ushort machine = U16(d, 18);
         if (machine != ElfMachineC2000)
-            throw new InvalidDataException($"C28x용 .out 아님 (ELF machine {machine}") · F2808 프로젝트 빌드 결과인지 확인");
+            throw new InvalidDataException($"C28x용 .out 아님 (ELF machine {machine}) · F2808 프로젝트 빌드 결과인지 확인");
         if (U16(d, 16) != 2) throw new InvalidDataException("실행 파일(ET_EXEC) 아님 · 링커가 만든 .out 선택");
         uint entry = U32(d, 24);
         uint phoff = U32(d, 28);
