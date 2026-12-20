@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DspUpdater</RootNamespace>
     <AssemblyName>DspUpdater</AssemblyName>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <Product>DSP Updater</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
