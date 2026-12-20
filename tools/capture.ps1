@@ -11,6 +11,9 @@ public static class W {
   [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2,0,0,0,0); mouse_event(4,0,0,0,0); }
   public static void Move(int x, int y) { SetCursorPos(x, y); }
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  public static void Close(IntPtr h) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 }
 "@
 [W]::SetProcessDPIAware() | Out-Null
@@ -85,22 +88,30 @@ ClickEl (Find "설정(S)" $win); ClickEl (Find "고급 설정…" $AE::RootEleme
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 ClickEl (Find "app_2808_v1.out" $win); Shot "11-notice-missing-file"
 
-# 업데이트 시작: 장치 대기 → 10초 뒤 원인 안내
+# 업데이트 시작: 장치 대기 → 10초 뒤 원인 안내 → 60초 뒤 실패
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+$t0 = Get-Date
 Key "{F5}"; Start-Sleep 3; Shot "12-waiting-device"
 Start-Sleep 9; Shot "13-waiting-no-response"
-
-# 업데이트 중 닫기 → 확인 대화상자, 계속 진행
-ClickEl (Find "닫기" $win); Start-Sleep 1; Shot "14-confirm-close"; Key "{ESC}"
-
-# 기록 창
-[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^l"; Start-Sleep 1; Shot "15-log-window"; Key "{ESC}"
-
-# 60초 대기 끝 → 실패 화면
-Start-Sleep 50
+# 키 입력 없이 60초 대기 끝까지 기다림
+while (((Get-Date) - $t0).TotalSeconds -lt 66) { Start-Sleep 1 }
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 Shot "16-failed-no-device"
 
-# 다시 시작 후 Esc 취소
-Key "{F5}"; Start-Sleep 3; Key "{ESC}"; Start-Sleep 2; Shot "17-cancelled"
+# 다시 시작한 뒤 창 닫기(WM_CLOSE) → 확인 대화상자 → "계속 진행"
+Key "{F5}"; Start-Sleep 3
+[W]::Close($p.MainWindowHandle); Start-Sleep 2; Shot "14-confirm-close"
+$keep = Find "계속 진행" $AE::RootElement
+if ($keep) { ClickEl $keep } else { Key "{ESC}" }
+Start-Sleep 1
+
+# 기록 창: 열고 찍은 뒤 그 창만 WM_CLOSE (Esc가 본 창으로 가서 취소되지 않게)
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^l"; Start-Sleep 2; Shot "15-log-window"
+$lw = [W]::GetForegroundWindow()
+if ($lw -ne $p.MainWindowHandle) { [W]::Close($lw) }
+Start-Sleep 1
+
+# 진행 중 Esc 취소
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+Key "{ESC}"; Start-Sleep 2; Shot "17-cancelled"
 $p.Kill()
