@@ -612,7 +612,9 @@ public partial class MainWindow : Window
         {
             UpdateResult r = await Task.Run(() =>
             {
-                using var link = new SerialPortLink(port, opt.RomBaud);
+                using ISerialLink link = port == PortInfo.DemoPort && PortInfo.DemoEnabled
+                    ? DemoDevice(loaders, opt)
+                    : new SerialPortLink(port, opt.RomBaud);
                 opened = true;
                 var session = new UpdateSession(link, loaders, image, opt, progress, Log);
                 _session = session;
@@ -1149,6 +1151,19 @@ public partial class MainWindow : Window
         _settings.Set("WinW", r.Width);
         _settings.Set("WinH", r.Height);
         _settings.Set("WinMax", WindowState == WindowState.Maximized);
+    }
+
+    /// <summary>시연용 가상 장치: EEPROM에 TYPE 181 · ID 3, 보율만큼 실제 대기</summary>
+    private static SimulatedDevice DemoDevice(LoaderSet loaders, UpdateOptions opt)
+    {
+        var ee = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
+        ushort[] p = [0, 30, 25, 13, 0, 0, 1, 11, 11, 10, 0, 50, 10, 20, 0, 0, 0, 22, 5, 35, 0, 0, 202, 40, 60, 3, 181, 0, 7, 1,
+                      0, 0, 0, 0, 54, 5, 5, 0, 0, 0, 5, 0, 0, 0, 0, 11];
+        short sum = 0;
+        unchecked { for (int i = 1; i < p.Length; i++) sum += (short)p[i]; }
+        p[0] = (ushort)sum;
+        Array.Copy(p, ee, p.Length);
+        return new SimulatedDevice(loaders.Stage1.Entry, loaders.Kernel.Entry, opt.OscMHz, opt.RomBaud) { Eeprom = ee, PaceWithBaud = true };
     }
 
     /// <summary>EEPROM에서 읽은 AGV TYPE·ID 표시. 체크섬 불일치 · 빈 EEPROM은 주의 색</summary>

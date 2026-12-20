@@ -1,5 +1,5 @@
 name: screenshot
-# 최신 릴리스 exe를 Windows 러너에서 실행해 화면을 캡처하고 docs/screenshots에 커밋
+# main을 빌드한 exe를 Windows 러너에서 실행해 화면을 캡처하고 docs/screenshots에 커밋 (가상 장치 시연 포함)
 on:
   workflow_dispatch:
 permissions:
@@ -9,14 +9,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        shell: pwsh
+        run: dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\build
       - name: Capture
         shell: pwsh
         run: |
-          Invoke-WebRequest https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe -OutFile $env:RUNNER_TEMP\DspUpdater.exe
           $out = "$env:RUNNER_TEMP\sample\app_2808.out"
           New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
           python tools/make_sample_out.py $out
-          ./tools/capture.ps1 -Exe $env:RUNNER_TEMP\DspUpdater.exe -Out $out
+          ./tools/capture.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out $out
           Get-ChildItem docs/screenshots
       - name: Commit
         shell: bash
@@ -25,5 +30,5 @@ jobs:
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          git commit -m "화면 캡처 (최신 릴리스)"
+          git commit -m "화면 캡처 (main 빌드)"
           git push

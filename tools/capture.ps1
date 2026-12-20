@@ -115,3 +115,40 @@ Start-Sleep 1
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 Key "{ESC}"; Start-Sleep 2; Shot "17-cancelled"
 $p.Kill()
+Start-Sleep 2
+
+# ───── 가상 장치(DSPU_DEMO=1, DEMO 포트)로 실제 업데이트 끝까지: AGV TYPE·ID 표시 · 기록 · history.csv ─────
+Remove-Item "$set\logs" -Recurse -Force -ErrorAction SilentlyContinue
+@{ LastFile = $Out; Recent = "$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+  ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+$env:DSPU_DEMO = '1'
+$p = Start-Process $Exe -PassThru
+Start-Sleep 12
+$p.Refresh()
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+$win = $AE::FromHandle($p.MainWindowHandle)
+Shot "18-demo-port"
+Key "{F5}"; Start-Sleep 6; Shot "19-demo-running"
+$startCond = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "업데이트 시작 (F5)")
+for ($i = 0; $i -lt 90; $i++) { if ($win.FindFirst($TS::Descendants, $startCond)) { Write-Host "done after $i s"; break }; Start-Sleep 1 }
+Start-Sleep 2
+Shot "20-demo-done-agv"
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^l"; Start-Sleep 2; Shot "21-demo-log-agv"
+$lw = [W]::GetForegroundWindow()
+if ($lw -ne $p.MainWindowHandle) { [W]::Close($lw) }
+Start-Sleep 1
+$p.Kill()
+Remove-Item Env:DSPU_DEMO
+
+# history.csv를 메모장으로 열어 캡처
+$hist = Get-ChildItem "$set" -Recurse -Filter history.csv | Select-Object -First 1
+if ($hist) {
+  Get-Content $hist.FullName | Write-Host
+  $n = Start-Process notepad.exe $hist.FullName -PassThru
+  Start-Sleep 4
+  $n.Refresh()
+  [W]::SetForegroundWindow($n.MainWindowHandle) | Out-Null
+  Shot "22-demo-history-csv"
+  $n.Kill()
+} else { Write-Host "history.csv not found under $set" }
+

@@ -1,12 +1,10 @@
-using DspUpdater.Core;
-
-namespace DspUpdater.Tests;
+namespace DspUpdater.Core;
 
 /// <summary>
 /// F2808 + ROM SCI 부트 + 1단 로더 + 플래시 커널을 흉내 내는 가상 장치 (펌웨어 C 코드와 같은 규칙).
-/// 보율이 PC와 3% 넘게 다르면 바이트가 사라짐
+/// 보율이 PC와 3% 넘게 다르면 바이트가 사라짐. 시험과 화면 시연(DSPU_DEMO=1의 DEMO 포트)에 씀
 /// </summary>
-internal sealed class SimulatedDevice : ISerialLink
+public sealed class SimulatedDevice : ISerialLink
 {
     private enum Mode { Rom, RomStream, Stage1, Kernel }
 
@@ -80,8 +78,12 @@ internal sealed class SimulatedDevice : ISerialLink
         foreach (byte b in bytes) _out.Enqueue((b, _devBaud));
     }
 
+    /// <summary>true면 보낸 바이트 수 ÷ 보율만큼 실제로 기다림 (시연용)</summary>
+    public bool PaceWithBaud { get; set; }
+
     public void Write(ReadOnlySpan<byte> data)
     {
+        if (PaceWithBaud && _pcBaud > 0) Thread.Sleep(Math.Max(1, data.Length * 10000 / _pcBaud));
         if (!Match(_pcBaud, _devBaud))
         {
             // 장치가 못 알아들음. BAUD 직후면 1초 뒤 이전 보율로 복귀하는 동작을 흉내

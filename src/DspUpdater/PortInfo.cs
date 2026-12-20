@@ -16,6 +16,11 @@ public sealed record PortInfo(string Name, string Description)
         Regex.IsMatch(Description, "USB|CH34|CP21|FTDI|PL23|Prolific|Silicon Labs|UART", RegexOptions.IgnoreCase) &&
         !Description.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>시연용 가상 장치 포트. 환경 변수 DSPU_DEMO=1일 때만 목록에 나옴</summary>
+    public const string DemoPort = "DEMO";
+
+    public static bool DemoEnabled => Environment.GetEnvironmentVariable("DSPU_DEMO") == "1";
+
     /// <summary>포트 목록 + WMI 장치 이름. WMI가 실패하면 이름만. UI 스레드 밖에서 호출</summary>
     public static IReadOnlyList<PortInfo> Enumerate()
     {
@@ -39,6 +44,8 @@ public sealed record PortInfo(string Name, string Description)
         {
             // 설명 없이 이름만
         }
-        return names.Select(n => new PortInfo(n, desc.TryGetValue(n, out string? d) ? d : "")).ToArray();
+        var list = names.Select(n => new PortInfo(n, desc.TryGetValue(n, out string? d) ? d : "")).ToList();
+        if (DemoEnabled) list.Add(new PortInfo(DemoPort, "가상 장치 (시연용)"));
+        return list;
     }
 }
