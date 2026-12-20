@@ -60,7 +60,7 @@ jobs:
           ls -la firmware/bin
       - name: Check boot tables
         run: python3 firmware/tools/check_boot.py firmware/bin/stage1.bin firmware/bin/kernel.bin
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: loaders
           path: |

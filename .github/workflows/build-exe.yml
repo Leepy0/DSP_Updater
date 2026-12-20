@@ -167,12 +167,12 @@ jobs:
           $m | ConvertTo-Json | Set-Content out/DspUpdater.json -Encoding utf8NoBOM
           Get-Content out/DspUpdater.json
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.ver.outputs.exe }}
           path: out/${{ steps.ver.outputs.exe }}
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: out/
