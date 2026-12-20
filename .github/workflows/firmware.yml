@@ -75,8 +75,12 @@ jobs:
         run: |
           cp firmware/build/stage1.map firmware/build/kernel.map firmware/build/kernel.out firmware/bin/
           firmware/tools/source-hash.sh > firmware/bin/SOURCE.sha256
+          # .map · .out은 빌드 시각만 바뀌므로 부트 테이블 · 원본 지문이 같으면 커밋하지 않음
+          if git diff --quiet HEAD -- firmware/bin/stage1.bin firmware/bin/kernel.bin firmware/bin/SOURCE.sha256 \
+             && git ls-files --error-unmatch firmware/bin/kernel.out >/dev/null 2>&1; then
+            echo "변경 없음"; exit 0
+          fi
           git add -f firmware/bin
-          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git commit -m "로더 · 커널 빌드 결과 (TI CGT $(basename $CGT), ${GITHUB_SHA::7})"
