@@ -31,8 +31,9 @@ public static class ConfirmDialog
         buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         // 위험 버튼은 왼쪽 끝, 안전 버튼은 오른쪽 끝으로 떨어뜨림
-        var danger = new Button { Content = dangerVerb, Padding = new Thickness(16, 8, 16, 8) };
-        var safe = new Button { Content = safeVerb, Padding = new Thickness(16, 8, 16, 8), IsDefault = true, IsCancel = true };
+        // 되돌릴 수 없는 결정을 하는 창이라 다른 버튼(40)보다 크게 (44)
+        var danger = new Button { Content = dangerVerb, MinHeight = 44, MinWidth = 120, Padding = new Thickness(16, 8, 16, 8) };
+        var safe = new Button { Content = safeVerb, MinHeight = 44, MinWidth = 120, Padding = new Thickness(16, 8, 16, 8), IsDefault = true, IsCancel = true };
         safe.SetResourceReference(FrameworkElement.StyleProperty, "AccentButtonStyle");
         danger.Click += (_, _) => { result = true; w.Close(); };
         safe.Click += (_, _) => w.Close();

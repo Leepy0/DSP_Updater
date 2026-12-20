@@ -18,7 +18,9 @@ SDFlash 직렬(19200 bps, 약 5분)을 대체합니다.
 
 여러 대를 연달아 할 때는 설정 › 완료 후 다음 장치 자동 대기를 켭니다. 모든 결과는 `%LOCALAPPDATA%\DspUpdater\logs`에 날짜별 기록과 `history.csv`로 남습니다(도구 › 기록 폴더 열기).
 
-중간에 끊겨도 케이블을 꽂은 채로 다시 하면 복구됩니다 (ROM 부트는 지워지지 않고, 진입점을 마지막에 씀).
+- 중간에 끊겨도 케이블을 꽂고 장치 전원을 다시 넣은 뒤 다시 하면 대부분 복구됩니다 (ROM 부트는 지워지지 않고, 진입점을 마지막에 씀)
+- 예외: 지우기 도중 전원 차단, 섹터 A 지우기 중 끊김 → [docs/protocol.md](docs/protocol.md) 참고
+- 같은 펌웨어 섹터는 지우지 않고 건너뜀 · 쓰기 전 EEPROM의 AGV TYPE·ID 확인
 
 ## 동작 방식
 
@@ -48,3 +50,6 @@ ROM SCI 부트 → 1단 로더(PLL 100 MHz, 보율 전환) → RAM 플래시 커
 - `main`에 push하면 테스트 후 `dev` 테스트 빌드(prerelease)를 갱신합니다. 자동 업데이트 대상이 아닙니다.
 - 정식 배포: `DspUpdater.csproj`의 `<Version>`을 올리고 Actions › Build EXE › Run workflow에서 **정식 배포**를 체크합니다. `DspUpdater.exe`, `.sha256`, `DspUpdater.json`(업데이트 매니페스트)이 Latest 릴리스로 올라갑니다.
 - 자동 업데이트는 `github.com/.../releases/latest/download/DspUpdater.json`을 먼저 확인하므로 api.github.com이 막힌 사내망에서도 동작합니다.
+- 0.5.0부터 매니페스트 서명(`DspUpdater.json.sig`, ECDSA P-256)을 확인합니다. 저장소 비밀 `UPDATE_SIGNING_KEY`(개인 키 PEM)가 있어야 CI가 서명합니다. 서명 없는 릴리스는 자동 업데이트로 받지 않습니다.
+- 정식 배포는 `firmware/bin/SOURCE.sha256`이 현재 펌웨어 원본과 같아야 진행됩니다 (firmware 워크플로가 빌드 · 커밋).
+- 이미 있는 버전 태그 · 릴리스는 다시 만들지 않습니다.

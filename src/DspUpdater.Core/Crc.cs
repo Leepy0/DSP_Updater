@@ -1,6 +1,6 @@
 namespace DspUpdater.Core;
 
-/// <summary>프레임 CRC16과 이미지 CRC32. 장치 C 코드(firmware/common/crc.c)와 같은 정의</summary>
+/// <summary>프레임 CRC16과 이미지 CRC32. 장치 C 코드(firmware/common/proto.c)와 같은 정의</summary>
 public static class Crc
 {
     /// <summary>CRC-16/CCITT-FALSE: 다항식 0x1021, 초기값 0xFFFF, 반사 없음</summary>

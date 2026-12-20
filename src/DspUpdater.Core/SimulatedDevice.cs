@@ -1,15 +1,18 @@
 namespace DspUpdater.Core;
 
 /// <summary>
-/// F2808 + ROM SCI 부트 + 1단 로더 + 플래시 커널을 흉내 내는 가상 장치 (펌웨어 C 코드와 같은 규칙).
+/// F2808 + ROM SCI 부트 + 1단 로더 + 플래시 커널을 흉내 내는 가상 장치.
+/// 규칙은 firmware/common/proto.c · stage1.c · kernel.c와 같게 유지함 (범위 검사, 같은 seq 재전송, 홀수 길이 거부,
+/// BAUD 뒤 1초 유예). 시간은 가상 시계: 바이트를 보내면 보율만큼, 읽을 것이 없으면 대기 시간만큼 흐름.
 /// 보율이 PC와 3% 넘게 다르면 바이트가 사라짐. 시험과 화면 시연(DSPU_DEMO=1의 DEMO 포트)에 씀
 /// </summary>
 public sealed class SimulatedDevice : ISerialLink
 {
     private enum Mode { Rom, RomStream, Stage1, Kernel }
 
+    public const ushort FlashApiVersion = 0x0302;
+
     private readonly double _oscMHz;
-    private readonly int _romBaud;
     private readonly uint _stage1Entry, _kernelEntry;
     private readonly Queue<(byte B, double Baud)> _out = new();
     private readonly List<byte> _romStream = new();
@@ -19,16 +22,19 @@ public sealed class SimulatedDevice : ISerialLink
     private double _devBaud;
     private double _prevBaud;
     private bool _baudProbation;
+    private double _probationStartMs;
     private int _lastSeq = -1;
     private byte[]? _lastResponse;
     private int _pcBaud = 9600;
+    private double _lspclk;
+    private int _responses;
+    private int _commands;
 
     public SimulatedDevice(uint stage1Entry, uint kernelEntry, double oscMHz = 20, int romBaud = 19200)
     {
         _stage1Entry = stage1Entry;
         _kernelEntry = kernelEntry;
         _oscMHz = oscMHz;
-        _romBaud = romBaud;
         _devBaud = romBaud;
         var rnd = new Random(1);
         for (int i = 0; i < Flash.Length; i++) Flash[i] = (ushort)rnd.Next(0, 0x10000);   // 이전 펌웨어
@@ -38,24 +44,54 @@ public sealed class SimulatedDevice : ISerialLink
 
     public ushort Ram(uint addr) => _ram.TryGetValue(addr, out ushort v) ? v : (ushort)0;
 
-    /// <summary>트랜시버 상한: 이보다 빠르면 바이트가 깨짐</summary>
+    /// <summary>가상 시계 (ms)</summary>
+    public double NowMs { get; private set; }
+
+    /// <summary>트랜시버 상한: 이보다 빠르면 양방향 바이트가 깨짐</summary>
     public int MaxBaud { get; set; } = 1_000_000;
+
+    /// <summary>장치 → PC 방향만의 상한 (PC → 장치는 되는데 응답만 깨지는 링크)</summary>
+    public int MaxBaudDeviceToPc { get; set; } = int.MaxValue;
 
     /// <summary>응답을 n번에 한 번 버림 (재전송 시험)</summary>
     public int DropEveryNthResponse { get; set; }
 
+    /// <summary>이 명령의 응답을 처음 n번 버림 (명령별 손실 시험). 같은 seq 재전송에 대한 응답도 셈</summary>
+    public Dictionary<byte, int> DropResponses { get; } = new();
+
+    /// <summary>응답 앞에 잡음 · 깨진 프레임을 n번에 한 번 끼움</summary>
+    public int GarbageBeforeEveryNthResponse { get; set; }
+
+    /// <summary>프레임 명령을 n개 처리한 뒤 케이블이 빠짐 (이후 쓰기 · 읽기에서 IOException)</summary>
+    public int UnplugAfterCommands { get; set; }
+
+    public bool Unplugged { get; private set; }
+
     /// <summary>Microwire EEPROM 내용 (null = 커널이 EEREAD 미지원인 옛 커널 흉내)</summary>
     public ushort[]? Eeprom { get; set; } = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
 
+    /// <summary>CSM 잠김 흉내 (ERASE · PROG가 Flash 오류 0xC5)</summary>
+    public bool CsmLocked { get; set; }
+
+    /// <summary>섹터당 지우기 시간 (가상 ms)</summary>
+    public double EraseMs { get; set; } = 0;
+
     public int EraseCount { get; private set; }
     public int ProgramCount { get; private set; }
-    private int _responses;
+    public int CrcCount { get; private set; }
+
+    /// <summary>지운 섹터 이름 순서</summary>
+    public List<char> ErasedSectors { get; } = new();
 
     public int BaudRate => _pcBaud;
 
     public void SetBaud(int baud) => _pcBaud = baud;
 
-    public void DiscardInput() => _out.Clear();
+    public void DiscardInput()
+    {
+        CheckPlug();
+        _out.Clear();
+    }
 
     public void Drain() { }
 
@@ -63,13 +99,33 @@ public sealed class SimulatedDevice : ISerialLink
 
     private bool Match(double a, double b) => Math.Abs(a - b) / b < 0.03 && a <= MaxBaud;
 
+    private void CheckPlug()
+    {
+        if (Unplugged) throw new IOException("가상 장치: 케이블 빠짐");
+    }
+
+    /// <summary>proto.c: BAUD 뒤 1초 안에 새 보율로 정상 프레임이 없으면 이전 보율로 복귀</summary>
+    private void Tick()
+    {
+        if (_baudProbation && NowMs - _probationStartMs > 1000)
+        {
+            _devBaud = _prevBaud;
+            _baudProbation = false;
+        }
+    }
+
     public int ReadByte(int timeoutMs)
     {
+        CheckPlug();
+        Tick();
         while (_out.Count > 0)
         {
             var (b, baud) = _out.Dequeue();
-            if (Match(baud, _pcBaud)) return b;
+            NowMs += 10000.0 / Math.Max(1, baud);
+            if (Match(baud, _pcBaud) && baud <= MaxBaudDeviceToPc) return b;
         }
+        NowMs += Math.Max(1, timeoutMs);
+        Tick();
         return -1;
     }
 
@@ -83,17 +139,11 @@ public sealed class SimulatedDevice : ISerialLink
 
     public void Write(ReadOnlySpan<byte> data)
     {
+        CheckPlug();
         if (PaceWithBaud && _pcBaud > 0) Thread.Sleep(Math.Max(1, data.Length * 10000 / _pcBaud));
-        if (!Match(_pcBaud, _devBaud))
-        {
-            // 장치가 못 알아들음. BAUD 직후면 1초 뒤 이전 보율로 복귀하는 동작을 흉내
-            if (_baudProbation)
-            {
-                _devBaud = _prevBaud;
-                _baudProbation = false;
-            }
-            return;
-        }
+        NowMs += data.Length * 10000.0 / Math.Max(1, _pcBaud);
+        Tick();
+        if (!Match(_pcBaud, _devBaud)) return;    // 장치가 못 알아들음 (잡음으로 버려짐)
         foreach (byte b in data) Receive(b);
     }
 
@@ -147,8 +197,6 @@ public sealed class SimulatedDevice : ISerialLink
         _mode = Mode.Stage1;
     }
 
-    private double _lspclk;
-
     private void TryFrame()
     {
         while (true)
@@ -164,7 +212,7 @@ public sealed class SimulatedDevice : ISerialLink
             if (start > 0) _rx.RemoveRange(0, start);
             if (_rx.Count < 6) return;
             int len = _rx[4] | (_rx[5] << 8);
-            if (len > Frame.MaxPayload)
+            if (len > Frame.MaxPayload || (len & 1) != 0)     // proto.c rx_frame: 길이 초과 · 홀수 길이는 버림
             {
                 _rx.RemoveRange(0, 2);
                 continue;
@@ -178,13 +226,20 @@ public sealed class SimulatedDevice : ISerialLink
         }
     }
 
+    private static byte[] FlashResult(byte st, ushort code) => [st, (byte)code, (byte)(code >> 8)];
+
     private void Handle(byte cmd, byte seq, byte[] p)
     {
         _baudProbation = false;
+        if (UnplugAfterCommands > 0 && ++_commands > UnplugAfterCommands)
+        {
+            Unplugged = true;
+            return;
+        }
         // PING · BAUD는 다시 실행해도 같음 (BAUD 응답을 잃으면 장치가 복귀한 뒤 재전송이 다시 전환해야 함)
         if (seq == _lastSeq && _lastResponse != null && cmd is not (Cmd.Ping or Cmd.Baud))
         {
-            Respond(_lastResponse);
+            Respond(cmd, _lastResponse);
             return;
         }
         var r = new List<byte>();
@@ -193,16 +248,23 @@ public sealed class SimulatedDevice : ISerialLink
         switch (cmd)
         {
             case Cmd.Ping:
-                r.AddRange(new byte[] { Status.Ok, (byte)(kernel ? 2 : 1), 1, 0 });
+                // stage1 v1.1 / kernel v1.1 + Flash API 버전
+                r.AddRange(new byte[] { Status.Ok, (byte)(kernel ? 2 : 1), 1, 1 });
+                if (kernel) Frame.PutU16(r, FlashApiVersion);
                 break;
             case Cmd.Write when !kernel:
             {
+                // stage1.c: 0x8000~0xB7FF만 (1단 로더 자신 · M0/M1 보호)
+                if (p.Length < 4) { r.Add(Status.BadLength); break; }
                 uint addr = Frame.U32(p, 0);
-                for (int i = 4; i + 1 < p.Length; i += 2) _ram[addr + (uint)(i - 4) / 2] = Frame.U16(p, i);
+                int n = (p.Length - 4) / 2;
+                if (n == 0 || addr < 0x8000 || addr + n - 1 > 0xB7FF) { r.Add(Status.BadAddress); break; }
+                for (int i = 0; i < n; i++) _ram[addr + (uint)i] = Frame.U16(p, 4 + 2 * i);
                 r.Add(Status.Ok);
                 break;
             }
             case Cmd.Go when !kernel:
+                if (p.Length < 4) { r.Add(Status.BadLength); break; }
                 r.Add(Status.Ok);
                 after = () =>
                 {
@@ -212,6 +274,7 @@ public sealed class SimulatedDevice : ISerialLink
                 break;
             case Cmd.Baud:
             {
+                if (p.Length < 2) { r.Add(Status.BadLength); break; }
                 ushort brr = Frame.U16(p, 0);
                 r.Add(Status.Ok);
                 after = () =>
@@ -219,58 +282,78 @@ public sealed class SimulatedDevice : ISerialLink
                     _prevBaud = _devBaud;
                     _devBaud = _lspclk / ((brr + 1) * 8.0);
                     _baudProbation = true;
+                    _probationStartMs = NowMs;
                 };
                 break;
             }
             case Cmd.Erase when kernel:
             {
-                ushort mask = Frame.U16(p, 0);
+                if (p.Length < 2) { r.Add(Status.BadLength); break; }
+                ushort mask = (ushort)(Frame.U16(p, 0) & 0x000F);
+                if (mask == 0) { r.Add(Status.BadAddress); break; }
+                if (CsmLocked) { r.AddRange(FlashResult(Status.FlashError, Status.CsmLocked)); break; }
                 for (int s = 0; s < 4; s++)
                 {
                     if ((mask & F2808.Sectors[s].Mask) == 0) continue;
                     Array.Fill(Flash, (ushort)0xFFFF, (int)(F2808.Sectors[s].Start - F2808.FlashStart), (int)F2808.SectorWords);
+                    ErasedSectors.Add(F2808.Sectors[s].Name);
+                    NowMs += EraseMs;
                 }
                 EraseCount++;
-                r.AddRange(new byte[] { Status.Ok, 0, 0 });
+                r.AddRange(FlashResult(Status.Ok, 0));
                 break;
             }
             case Cmd.Program when kernel:
             {
+                if (p.Length < 6) { r.Add(Status.BadLength); break; }
                 uint addr = Frame.U32(p, 0);
                 int n = (p.Length - 4) / 2;
-                if (addr < F2808.FlashStart || addr + n - 1 > F2808.FlashEnd)
-                {
-                    r.Add(Status.BadAddress);
-                    break;
-                }
+                if (addr < F2808.FlashStart || addr + n - 1 > F2808.FlashEnd) { r.Add(Status.BadAddress); break; }
+                bool csm = false;
+                for (int i = 0; i < n; i++)
+                    if (addr + i >= F2808.CsmPwlStart && Frame.U16(p, 4 + 2 * i) != 0xFFFF) csm = true;
+                if (csm) { r.Add(Status.BadAddress); break; }
+                if (CsmLocked) { r.AddRange(FlashResult(Status.FlashError, Status.CsmLocked)); break; }
                 byte st = Status.Ok;
                 for (int i = 0; i < n; i++)
                 {
                     int idx = (int)(addr - F2808.FlashStart) + i;
                     ushort want = Frame.U16(p, 4 + 2 * i);
                     Flash[idx] &= want;
-                    if (Flash[idx] != want) st = Status.FlashError;
+                    if (Flash[idx] != want) st = Status.VerifyError;
                 }
                 ProgramCount++;
-                r.AddRange(new byte[] { st, 0, 0 });
+                r.AddRange(FlashResult(st, 0));
                 break;
             }
             case Cmd.Crc when kernel:
             {
+                if (p.Length < 8) { r.Add(Status.BadLength); break; }
                 uint addr = Frame.U32(p, 0), count = Frame.U32(p, 4);
+                if (count == 0 || addr < F2808.FlashStart || addr > F2808.FlashEnd || count > F2808.FlashEnd - addr + 1)
+                {
+                    r.Add(Status.BadAddress);
+                    break;
+                }
                 uint crc = Crc.Crc32Words(Flash.AsSpan((int)(addr - F2808.FlashStart), (int)count));
+                CrcCount++;
                 r.Add(Status.Ok);
                 Frame.PutU32(r, crc);
                 break;
             }
             case Cmd.EeRead when kernel && Eeprom != null:
             {
+                if (p.Length < 4) { r.Add(Status.BadLength); break; }
                 int addr = Frame.U16(p, 0), n = Frame.U16(p, 2);
                 if (n == 0 || n > 7 || addr + n > 256) { r.Add(Status.BadAddress); break; }
                 r.Add(Status.Ok);
                 for (int i = 0; i < n; i++) Frame.PutU16(r, Eeprom[addr + i]);
                 break;
             }
+            case Cmd.Reset when kernel:
+                r.Add(Status.Ok);
+                after = () => { _mode = Mode.Rom; _romStream.Clear(); };
+                break;
             default:
                 r.Add(Status.BadCommand);
                 break;
@@ -278,14 +361,27 @@ public sealed class SimulatedDevice : ISerialLink
         byte[] resp = Frame.Build((byte)(cmd | 0x80), seq, r.ToArray(), response: true);
         _lastSeq = seq;
         _lastResponse = resp;
-        Respond(resp);
+        Respond(cmd, resp);
         after?.Invoke();
     }
 
-    private void Respond(byte[] resp)
+    private void Respond(byte cmd, byte[] resp)
     {
         _responses++;
         if (DropEveryNthResponse > 0 && _responses % DropEveryNthResponse == 0) return;
+        if (DropResponses.TryGetValue(cmd, out int left) && left > 0)
+        {
+            DropResponses[cmd] = left - 1;
+            return;
+        }
+        if (GarbageBeforeEveryNthResponse > 0 && _responses % GarbageBeforeEveryNthResponse == 0)
+        {
+            // 잡음 + 시작 표시는 맞지만 CRC가 틀린 프레임
+            var bad = (byte[])resp.Clone();
+            bad[^1] ^= 0xFF;
+            Send(0x00, 0x5A, 0x13);
+            Send(bad);
+        }
         Send(resp);
     }
 }

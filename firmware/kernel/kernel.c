@@ -32,6 +32,9 @@ static Uint32 g_khz;
  * EWEN·WRITE는 보내지 않으므로 EEPROM 내용은 바뀌지 않음
  */
 #define EE_MAX_WORDS 7
+#if (1 + 2 * EE_MAX_WORDS) > RESP_MAX
+#error "EEREAD 응답이 RESP_MAX를 넘음 (PC DeviceClient.EeMaxWords와 함께 바꿀 것)"
+#endif
 
 static void ee_delay(void)                  /* 약 2 µs */
 {
@@ -130,9 +133,12 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
     case CMD_PING:
         resp[0] = ST_OK;
         resp[1] = ROLE_KERNEL;
-        resp[2] = 1;
-        resp[3] = 0;
-        return 4;
+        resp[2] = 1;            /* 커널 v1.1 */
+        resp[3] = 1;
+        st = Flash_APIVersionHex();     /* 0x0302: 기록용 */
+        resp[4] = st & 0xFF;
+        resp[5] = st >> 8;
+        return 6;
 
     case CMD_ERASE:
         if (f->len < 2) { resp[0] = ST_BAD_LEN; return 1; }
@@ -140,6 +146,12 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
         if (mask == 0) { resp[0] = ST_BAD_ADDR; return 1; }
         if (!g_csm_ok && !(g_csm_ok = csm_unlock())) return flash_result(resp, ST_FLASH_ERR, ST_CSM_LOCKED);
         st = Flash_Erase(mask, &g_fst);
+        if (st != STATUS_SUCCESS)
+        {
+            /* 지우기 실패(과소거 · compaction 실패 등): 소거 복구 후 한 번 더 */
+            Flash_DepRecover();
+            st = Flash_Erase(mask, &g_fst);
+        }
         return flash_result(resp, st == STATUS_SUCCESS ? ST_OK : ST_FLASH_ERR, st);
 
     case CMD_PROG:
@@ -147,7 +159,7 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
         addr = rd32(&f->w[0]);
         n = (f->len - 4) / 2;
         data = (Uint16 *)&f->w[2];
-        if (addr < FLASH_START || addr + n - 1 > FLASH_END) { resp[0] = ST_BAD_ADDR; return 1; }
+        if (n == 0 || addr < FLASH_START || addr > FLASH_END || n - 1 > FLASH_END - addr) { resp[0] = ST_BAD_ADDR; return 1; }
         /* CSM 암호 영역에 0x0000 금지 (영구 잠금) */
         for (i = 0; i < n; i++)
             if (addr + i >= CSM_PWL && data[i] != 0xFFFF) { resp[0] = ST_BAD_ADDR; return 1; }
@@ -162,7 +174,10 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
         if (f->len < 8) { resp[0] = ST_BAD_LEN; return 1; }
         addr = rd32(&f->w[0]);
         count = rd32(&f->w[2]);
-        if (count == 0 || addr < FLASH_START || addr + count - 1 > FLASH_END) { resp[0] = ST_BAD_ADDR; return 1; }
+        /* addr + count 덧셈 넘침이 없게 남은 길이와 비교 */
+        if (count == 0 || addr < FLASH_START || addr > FLASH_END || count > FLASH_END - addr + 1) { resp[0] = ST_BAD_ADDR; return 1; }
+        /* 지우기 전 비교에도 쓰므로 먼저 CSM 해제 (잠겨 있으면 읽은 값이 0이라 CRC가 달라지고, 이어지는 ERASE가 잠김을 알림) */
+        if (!g_csm_ok) g_csm_ok = csm_unlock();
         crc = ~crc32_words((const Uint16 *)addr, count, 0xFFFFFFFFUL);
         resp[0] = ST_OK;
         resp[1] = crc & 0xFF;

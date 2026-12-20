@@ -7,10 +7,29 @@ namespace DspUpdater;
 
 public partial class App : Application
 {
+    /// <summary>Windows 로그오프 · 종료 중 (닫을 때 프로그램 교체를 하지 않음)</summary>
+    public static bool IsSessionEnding { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandledException;
+        // 작업 스레드 · 포트 내부 스레드 예외: 프로세스가 끝나더라도 원인은 남김
+        AppDomain.CurrentDomain.UnhandledException += (_, a) =>
+        {
+            if (a.ExceptionObject is Exception ex) WriteErrorLog(ex);
+        };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, a) =>
+        {
+            WriteErrorLog(a.Exception);
+            a.SetObserved();
+        };
+    }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        IsSessionEnding = true;
+        base.OnSessionEnding(e);
     }
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

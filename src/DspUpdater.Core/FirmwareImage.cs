@@ -57,7 +57,21 @@ public sealed class FirmwareImage
 
     public static FirmwareImage Load(string path) => FromBytes(File.ReadAllBytes(path), path);
 
+    /// <summary>파일 내용 → 이미지. 손상 · 잘림은 모두 InvalidDataException (화면이 원인 문구로 보여줌)</summary>
     public static FirmwareImage FromBytes(byte[] data, string path = "")
+    {
+        try
+        {
+            return Parse(data, path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException or EndOfStreamException
+                                       or FormatException)
+        {
+            throw new InvalidDataException($"파일 손상 또는 잘림 · 다시 빌드한 .out 사용 ({ex.GetType().Name})", ex);
+        }
+    }
+
+    private static FirmwareImage Parse(byte[] data, string path)
     {
         if (ObjectFile.IsCoff(data) || ObjectFile.IsElf(data)) return FromObject(data, path);
         BootTable? bt = BootTable.TryRead(data);
@@ -107,7 +121,8 @@ public sealed class FirmwareImage
     /// </summary>
     private static FirmwareImage ReadIntelHex(byte[] data, string path)
     {
-        var bytes = new SortedDictionary<uint, byte>();
+        // 1) 레코드 검사 (형식 · 길이 · 체크섬 · 형식별 최소 길이) → 데이터 레코드 (절대 주소, 바이트)
+        var records = new List<(uint Addr, byte[] Data, int Line)>();
         uint upper = 0;
         int lineNo = 0;
         foreach (string raw in System.Text.Encoding.ASCII.GetString(data).Split('\n'))
@@ -119,85 +134,57 @@ public sealed class FirmwareImage
                 throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 형식 오류");
             var rec = new byte[(line.Length - 1) / 2];
             for (int i = 0; i < rec.Length; i++)
-                rec[i] = byte.Parse(line.AsSpan(1 + 2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                if (!byte.TryParse(line.AsSpan(1 + 2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rec[i]))
+                    throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 16진수 아닌 글자");
             int count = rec[0];
             if (rec.Length != count + 5) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 길이 불일치");
             byte sum = 0;
             foreach (byte b in rec) sum += b;
             if (sum != 0) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 체크섬 오류");
             uint offset = (uint)((rec[1] << 8) | rec[2]);
-            switch (rec[3])
+            byte type = rec[3];
+            if (type is 0x02 or 0x04 && count != 2)
+                throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 주소 레코드 길이 오류 ({count}바이트, 2바이트여야 함)");
+            if (type == 0x00)
             {
-                case 0x00:
-                    for (int i = 0; i < count; i++) bytes[upper + offset + (uint)i] = rec[4 + i];
-                    break;
-                case 0x01:
-                    goto done;
-                case 0x02:
-                    upper = (uint)((rec[4] << 8) | rec[5]) << 4;
-                    break;
-                case 0x04:
-                    upper = (uint)((rec[4] << 8) | rec[5]) << 16;
-                    break;
-                // 0x03, 0x05 (시작 주소)는 무시
+                if (count % 2 != 0) throw new InvalidDataException("Intel HEX 레코드 바이트 수 홀수 (-romwidth 16으로 생성 필요)");
+                if (count > 0) records.Add((upper + offset, rec[4..(4 + count)], lineNo));
             }
+            else if (type == 0x01) break;
+            else if (type == 0x02) upper = (uint)((rec[4] << 8) | rec[5]) << 4;
+            else if (type == 0x04) upper = (uint)((rec[4] << 8) | rec[5]) << 16;
+            else if (type is not (0x03 or 0x05)) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 알 수 없는 레코드 형식 0x{type:X2}");
+            // 0x03, 0x05 (시작 주소)는 무시
         }
-        done:
-        if (bytes.Count == 0) throw new InvalidDataException("Intel HEX에 데이터 없음");
+        if (records.Count == 0) throw new InvalidDataException("Intel HEX에 데이터 없음");
 
-        // hex2000 -romwidth 16: 레코드 주소가 워드 단위이고 한 워드에 2바이트. 바이트 단위 파일(0x7D0000 이상)은 주소/2
-        bool byteAddressed = bytes.Keys.First() >= 2 * F2808.FlashStart;
+        // 2) 주소 단위: 데이터 대부분이 플래시 범위 2배(0x7D0000~)에 있으면 바이트 주소 (OTP 등 일부 다른 주소가 섞여도 판별)
+        long total = records.Sum(r => (long)r.Data.Length);
+        long inByteFlash = records.Where(r => r.Addr >= 2 * F2808.FlashStart && r.Addr <= 2 * F2808.FlashEnd + 1).Sum(r => (long)r.Data.Length);
+        bool byteAddressed = inByteFlash * 2 > total;
+
         var words = new SortedDictionary<uint, ushort>();
-        foreach (var (wordAddr, hi, lo) in ReadWordRecords(data, byteAddressed))
-            words[wordAddr] = (ushort)((hi << 8) | lo);
+        foreach (var (addr, bytes, _) in records)
+            for (int i = 0; i < bytes.Length; i += 2)
+            {
+                uint wa = byteAddressed ? (addr + (uint)i) / 2 : addr + (uint)(i / 2);
+                words[wa] = (ushort)((bytes[i] << 8) | bytes[i + 1]);
+            }
 
-        // 바이트 순서 판별: 진입점 첫 워드가 LB 명령(0x0040|addr[21:16])이어야 함
+        // 3) 바이트 순서 판별: 진입점 첫 워드가 LB 명령(0x0040|addr[21:16])이어야 함
         bool swap = false;
-        if (words.TryGetValue(F2808.EntryPoint, out ushort ep) && (ep & 0xFFC0) != 0x0040)
+        if (words.TryGetValue(F2808.EntryPoint, out ushort ep) && !IsLongBranch(ep))
         {
             ushort swapped = (ushort)((ep << 8) | (ep >> 8));
-            if ((swapped & 0xFFC0) == 0x0040) swap = true;
+            if (IsLongBranch(swapped)) swap = true;
         }
         if (swap)
             foreach (uint k in words.Keys.ToArray()) words[k] = (ushort)((words[k] << 8) | (words[k] >> 8));
         return new FirmwareImage(words, ImageFormat.IntelHex, path, swap);
     }
 
-    /// <summary>레코드 단위로 (워드 주소, 첫 바이트, 둘째 바이트) 나열</summary>
-    private static IEnumerable<(uint Addr, byte First, byte Second)> ReadWordRecords(byte[] data, bool byteAddressed)
-    {
-        uint upper = 0;
-        foreach (string raw in System.Text.Encoding.ASCII.GetString(data).Split('\n'))
-        {
-            string line = raw.Trim();
-            if (line.Length < 11 || line[0] != ':') continue;
-            var rec = new byte[(line.Length - 1) / 2];
-            for (int i = 0; i < rec.Length; i++)
-                rec[i] = byte.Parse(line.AsSpan(1 + 2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            int count = rec[0];
-            uint offset = (uint)((rec[1] << 8) | rec[2]);
-            switch (rec[3])
-            {
-                case 0x00:
-                    if (count % 2 != 0) throw new InvalidDataException("Intel HEX 레코드 바이트 수 홀수 (-romwidth 16으로 생성 필요)");
-                    uint start = upper + offset;
-                    for (int i = 0; i < count; i += 2)
-                    {
-                        uint addr = byteAddressed ? (start + (uint)i) / 2 : start + (uint)(i / 2);
-                        yield return (addr, rec[4 + i], rec[5 + i]);
-                    }
-                    break;
-                case 0x01:
-                    yield break;
-                case 0x02:
-                    upper = (uint)((rec[4] << 8) | rec[5]) << 4;
-                    break;
-                case 0x04:
-                    upper = (uint)((rec[4] << 8) | rec[5]) << 16;
-                    break;
-            }
-        }
-    }
+    /// <summary>C28x LB 22비트 절대 분기 첫 워드: 0x0040 | addr[21:16]</summary>
+    public static bool IsLongBranch(ushort w) => (w & 0xFFC0) == 0x0040;
 
     // ───────────── 검사 ─────────────
 
@@ -208,8 +195,18 @@ public sealed class FirmwareImage
         if (outside.Length > 0)
             issues.Add(new ImageIssue(true,
                 $"플래시 밖 주소 포함 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}) · 링커 cmd에서 RAM·OTP 섹션 출력 제외 필요"));
-        if (WordAt(F2808.EntryPoint) is null || WordAt(F2808.EntryPoint + 1) is null)
+        ushort? e0 = WordAt(F2808.EntryPoint), e1 = WordAt(F2808.EntryPoint + 1);
+        if (e0 is null || e1 is null)
             issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없음 · 이대로 기록 시 장치 시작 불가"));
+        else if (!IsLongBranch(e0.Value))
+            issues.Add(new ImageIssue(true,
+                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB) 아님 · 기록 시 장치 시작 불가 · codestart 섹션(DSP280x_CodeStartBranch.asm) 확인"));
+        else
+        {
+            uint target = ((uint)(e0.Value & 0x3F) << 16) | e1.Value;
+            if (!F2808.InFlash(target) && WordAt(target) is null)
+                issues.Add(new ImageIssue(false, $"진입점이 플래시 밖(0x{target:X6})으로 분기 · 의도한 구성인지 확인"));
+        }
         for (uint a = F2808.CsmPwlStart; a <= F2808.CsmPwlEnd; a++)
         {
             ushort? v = WordAt(a);

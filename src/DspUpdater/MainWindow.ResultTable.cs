@@ -9,6 +9,8 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 
+using DspUpdater.Core;
+
 namespace DspUpdater;
 
 /// <summary>결과 기록 표로 보기: AGV별 최신 업데이트 / 전체 기록, 날짜·시간 범위 필터</summary>
@@ -255,7 +257,7 @@ public partial class MainWindow
             sb.AppendLine(string.Join("\t", cols.Select(c =>
             {
                 string path = ((Binding)c.Binding).Path.Path;
-                return typeof(ResultTableRow).GetProperty(path)?.GetValue(r)?.ToString() ?? "";
+                return Csv.TabField(typeof(ResultTableRow).GetProperty(path)?.GetValue(r)?.ToString() ?? "");
             })));
         }
         try

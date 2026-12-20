@@ -1,17 +1,26 @@
 name: firmware
 # 1단 로더 · 플래시 커널 빌드: TI C2000 컴파일러, DSP280x 헤더(SPRC191), Flash2808 API(SPRC193)를 ti.com에서 받아 빌드.
 # 결과 stage1.bin · kernel.bin은 아티팩트로 올리고, firmware/bin에 커밋해 exe에 포함한다.
+# 브랜치 push에서도 빌드 · 커밋 → PR에서 실제 로더로 exe 시험 가능. 커밋 뒤 build-exe를 다시 돌린다
+# (GITHUB_TOKEN push는 다른 워크플로를 깨우지 않으므로 workflow_dispatch로 직접 실행)
 on:
   workflow_dispatch:
   push:
-    paths: [ "firmware/**", ".github/workflows/firmware.yml" ]
+    branches: [ '**' ]
+    paths: [ "firmware/**", "!firmware/bin/**", ".github/workflows/firmware.yml" ]
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # firmware/bin 커밋
+      actions: write    # build-exe 재실행
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Download TI tools
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
@@ -20,6 +29,13 @@ jobs:
           get https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-xqxJ05PLfM/22.6.1.LTS/ti_cgt_c2000_22.6.1.LTS_linux-x64_installer.bin cgt.bin
           get https://dr-download.ti.com/software-development/support-software/MD-9VXHlSrmVA/01.00.00.00/sprc191.zip sprc191.zip
           get https://dr-download.ti.com/software-development/support-software/MD-4f8PA2s2FR/01.00.00.00/sprc193.zip sprc193.zip
+          # 받은 파일 지문 확인 (ti.com 파일이 바뀌면 빌드 중단)
+          sha256sum cgt.bin sprc191.zip sprc193.zip
+          if [ -s "$GITHUB_WORKSPACE/firmware/tools/ti-downloads.sha256" ]; then
+            sha256sum -c "$GITHUB_WORKSPACE/firmware/tools/ti-downloads.sha256"
+          else
+            echo "::warning::firmware/tools/ti-downloads.sha256 없음 · 지문 확인 생략"
+          fi
           sudo apt-get install -y -qq innoextract >/dev/null
           chmod +x cgt.bin && ./cgt.bin --mode unattended --prefix $T/cgt
           unzip -q sprc191.zip -d s191 && innoextract -s -d s191 s191/setup_DSP280x_v170.exe
@@ -50,14 +66,23 @@ jobs:
           path: |
             firmware/bin/*.bin
             firmware/build/*.map
-      # main에서 빌드 결과가 바뀌었으면 firmware/bin에 커밋 (다음 exe 빌드에 포함됨)
+      # 빌드 결과가 바뀌었으면 firmware/bin에 커밋 (exe에 포함). SOURCE.sha256 = 원본 지문
+      #   kernel.out: exe 테스트가 .out ↔ 부트 테이블 일치 확인에 사용
       - name: Commit loaders
-        if: github.ref == 'refs/heads/main'
+        if: startsWith(github.ref, 'refs/heads/')
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cp firmware/build/stage1.map firmware/build/kernel.map firmware/bin/
+          cp firmware/build/stage1.map firmware/build/kernel.map firmware/build/kernel.out firmware/bin/
+          firmware/tools/source-hash.sh > firmware/bin/SOURCE.sha256
+          # .map · .out은 빌드 시각만 바뀌므로 부트 테이블 · 원본 지문이 같으면 커밋하지 않음
+          if git diff --quiet HEAD -- firmware/bin/stage1.bin firmware/bin/kernel.bin firmware/bin/SOURCE.sha256 \
+             && git ls-files --error-unmatch firmware/bin/kernel.out >/dev/null 2>&1; then
+            echo "변경 없음"; exit 0
+          fi
           git add -f firmware/bin
-          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git commit -m "로더 · 커널 빌드 결과 (TI CGT $(basename $CGT), ${GITHUB_SHA::7})"
-          git push
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          gh workflow run build-exe.yml --ref "${GITHUB_REF_NAME}"
