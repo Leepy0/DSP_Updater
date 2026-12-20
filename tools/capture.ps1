@@ -156,6 +156,16 @@ Key "{F5}"
 for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $startCond)) { Write-Host "done2 after $i s"; break } }
 Start-Sleep 2
 Shot "24-firmware-changed-separator"
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^t"; Start-Sleep 2; Shot "25-table-per-agv"
+$tw = [W]::GetForegroundWindow()
+$twe = $AE::FromHandle($tw)
+$mode = $twe.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)))
+if ($mode) { ClickEl $mode; Start-Sleep 1; ClickEl (Find "전체 기록" $AE::RootElement); Start-Sleep 1 }
+$res = $twe.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)))
+if ($res.Count -ge 2) { ClickEl $res[1]; Start-Sleep 1; ClickEl (Find "전체 결과" $AE::RootElement); Start-Sleep 1 }
+Shot "26-table-all"
+if ($tw -ne $p.MainWindowHandle) { [W]::Close($tw) }
+Start-Sleep 1
 $p.Kill()
 Remove-Item Env:DSPU_DEMO
 

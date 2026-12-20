@@ -69,6 +69,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         LogList.ItemsSource = _results;
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => OnShowTable(this, new RoutedEventArgs())), Key.T, ModifierKeys.Control));
         foreach (ResultEntry r in AppLog.Recent(200)) AddResult(r, scroll: false);
         Loaded += (_, _) => { if (_results.Count > 0) LogList.ScrollIntoView(_results[^1]); };
         StepList.ItemsSource = _steps;
@@ -1212,6 +1213,7 @@ public partial class MainWindow : Window
         SavePlacement();
         _settings.Save();
         _logWindow?.Close();
+        _tableWindow?.Close();
         // 업데이트를 중단하며 닫을 때는 프로그램 교체를 하지 않음 (다음에 정상 종료할 때 적용)
         if (!abort) ApplyUpdateOnClose();
         base.OnClosing(e);

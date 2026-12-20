@@ -59,7 +59,8 @@
                     <MenuItem x:Name="AdvancedMenu" Header="고급 설정…" Click="OnAdvanced" />
                 </MenuItem>
                 <MenuItem Header="도구(_T)">
-                    <MenuItem Header="기록 전체 보기" InputGestureText="Ctrl+L" Command="{x:Static ApplicationCommands.Find}" />
+                    <MenuItem Header="결과 기록 표로 보기" InputGestureText="Ctrl+T" Click="OnShowTable" />
+                    <MenuItem Header="상세 로그" InputGestureText="Ctrl+L" Command="{x:Static ApplicationCommands.Find}" />
                     <MenuItem Header="기록 복사" Click="OnCopyLog" />
                     <MenuItem Header="기록 폴더 열기" Click="OnOpenLogFolder" />
                     <Separator />
@@ -316,6 +317,8 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="결과 기록" Style="{StaticResource Caption}" />
                         <TextBlock Grid.Column="1" Style="{StaticResource Caption}">
+                            <Hyperlink Click="OnShowTable">표로 보기 (Ctrl+T)</Hyperlink>
+                            <Run Text="  ·  " />
                             <Hyperlink Command="{x:Static ApplicationCommands.Find}">상세 로그 (Ctrl+L)</Hyperlink>
                         </TextBlock>
                     </Grid>
