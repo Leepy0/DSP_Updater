@@ -146,6 +146,7 @@ python tools/make_sample_out.py $out2 1
 (Get-Item $out2).LastWriteTime = (Get-Date).AddMinutes(-5)
 @{ LastFile = $out2; Recent = "$out2|$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+$env:DSPU_DEMO_AGV = '83:12'
 $p = Start-Process $Exe -PassThru
 Start-Sleep 12
 $p.Refresh()
@@ -168,6 +169,7 @@ if ($tw -ne $p.MainWindowHandle) { [W]::Close($tw) }
 Start-Sleep 1
 $p.Kill()
 Remove-Item Env:DSPU_DEMO
+Remove-Item Env:DSPU_DEMO_AGV -ErrorAction SilentlyContinue
 
 # history.csv를 메모장으로 열어 캡처
 $hist = Get-ChildItem "$set" -Recurse -Filter history.csv | Select-Object -First 1

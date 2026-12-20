@@ -81,6 +81,7 @@ public partial class MainWindow
         top.Children.Add(Quick("7일", () => SetRange(DateTime.Today.AddDays(-6), DateTime.Today)));
         top.Children.Add(Quick("전체", () => SetRange(first.Date, DateTime.Today)));
         top.Children.Add(result);
+        top.Children.Add(new TextBlock { Text = "검색", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 8) });
         top.Children.Add(search);
         root.Children.Add(top);
 
@@ -114,6 +115,7 @@ public partial class MainWindow
             var st = new Style(typeof(TextBlock));
             st.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
             st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+            st.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(8, 0, 12, 0)));
             if (right) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
             c.ElementStyle = st;
             return c;

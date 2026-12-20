@@ -1170,12 +1170,15 @@ public partial class MainWindow : Window
         _settings.Set("WinMax", WindowState == WindowState.Maximized);
     }
 
-    /// <summary>시연용 가상 장치: EEPROM에 TYPE 181 · ID 3, 보율만큼 실제 대기</summary>
+    /// <summary>시연용 가상 장치: EEPROM에 TYPE 181 · ID 3 (DSPU_DEMO_AGV로 변경), 보율만큼 실제 대기</summary>
     private static SimulatedDevice DemoDevice(LoaderSet loaders, UpdateOptions opt)
     {
         var ee = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
         ushort[] p = [0, 30, 25, 13, 0, 0, 1, 11, 11, 10, 0, 50, 10, 20, 0, 0, 0, 22, 5, 35, 0, 0, 202, 40, 60, 3, 181, 0, 7, 1,
                       0, 0, 0, 0, 54, 5, 5, 0, 0, 0, 5, 0, 0, 0, 0, 11];
+        // DSPU_DEMO_AGV=TYPE:ID 로 바꿀 수 있음 (기본 181:3)
+        string[] agv = (Environment.GetEnvironmentVariable("DSPU_DEMO_AGV") ?? "").Split(':');
+        if (agv.Length == 2 && ushort.TryParse(agv[0], out ushort dt) && ushort.TryParse(agv[1], out ushort di)) { p[26] = dt; p[25] = di; }
         short sum = 0;
         unchecked { for (int i = 1; i < p.Length; i++) sum += (short)p[i]; }
         p[0] = (ushort)sum;
