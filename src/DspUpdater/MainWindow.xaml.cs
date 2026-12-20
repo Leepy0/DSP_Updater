@@ -40,6 +40,8 @@ public partial class MainWindow : Window
 
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly ObservableCollection<LogLine> _log = new();
+    private readonly ObservableCollection<ResultRow> _results = new();
+    private ResultEntry? _lastResult;
     private readonly ObservableCollection<StepItem> _steps = new();
     private FirmwareImage? _image;
     private bool _imageOk;
@@ -66,7 +68,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        LogList.ItemsSource = _log;
+        LogList.ItemsSource = _results;
+        foreach (ResultEntry r in AppLog.Recent(200)) AddResult(r, scroll: false);
+        Loaded += (_, _) => { if (_results.Count > 0) LogList.ScrollIntoView(_results[^1]); };
         StepList.ItemsSource = _steps;
         foreach (UpdateStage s in Enum.GetValues<UpdateStage>().Where(s => s != UpdateStage.Done))
             _steps.Add(new StepItem(s, StageName(s)));
@@ -602,6 +606,7 @@ public partial class MainWindow : Window
         SetState(IcoSync, $"{port} 여는 중", "", null);
         AddLog(LogLevel.Info, $"시작: {port}, 파일 {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8}), 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
 
+        DateTime? fileTime = File.Exists(image.Path) ? File.GetLastWriteTime(image.Path) : null;
         var progress = new Progress<UpdateProgress>(OnProgress);
         void Log(LogLevel l, string m) => Dispatcher.InvokeAsync(() => AddLog(l, m));
         CancellationToken ct = _cts.Token;
@@ -622,7 +627,7 @@ public partial class MainWindow : Window
                 return session.Run(ct);
             });
             _settings.Set("LastResult", $"ok|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
-            AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud, r.BaudFellBack ? $"fallback from {r.RequestedBaud}" : "", r.Agv);
+            AddResult(AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud, r.BaudFellBack ? $"fallback from {r.RequestedBaud}" : "", r.Agv, fileTime));
             string fell = r.BaudFellBack
                 ? $"\n· {r.RequestedBaud:N0} bps 실패 → {r.Baud:N0} bps로 진행\n· 이 보드는 설정 › 통신 속도 {r.Baud:N0}로 두면 회당 1~2초 단축"
                 : "";
@@ -635,7 +640,7 @@ public partial class MainWindow : Window
         {
             bool touched = _session?.FlashTouched == true;
             AddLog(LogLevel.Warn, "사용자 취소");
-            AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? "flash erased" : "", _session?.Agv);
+            AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? "flash erased" : "", _session?.Agv, fileTime));
             ShowResult(false, touched ? "취소됨 · 장치에 펌웨어 없음" : "취소됨 · 장치는 그대로", touched
                 ? "플래시 삭제 후 중단 · 케이블·부트 점퍼 유지, 장치 전원 재투입 후 다시 시도(F5)"
                 : "장치 변경 없음");
@@ -655,8 +660,8 @@ public partial class MainWindow : Window
             else
             {
                 var (what, fix) = Explain(ex, port, opened, touched);
-                AppLog.History(port, image.Path, image.Crc32, "fail", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0,
-                               $"{_session?.Stage}: {ex.Message}", _session?.Agv);
+                AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0,
+                               $"{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
                 _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
                 string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
                 ShowResult(false, touched ? $"{stage} 실패 · 장치에 펌웨어 없음" : $"{stage} 실패 · 장치는 그대로", $"{what}\n{fix}");
@@ -966,11 +971,22 @@ public partial class MainWindow : Window
     {
         var line = new LogLine(DateTime.Now, level, message);
         AppLog.Write(line.At, level, message);
-        bool atEnd = IsScrolledToEnd(LogList);
         _log.Add(line);
         if (_log.Count > 5000) _log.RemoveAt(0);
+    }
+
+    /// <summary>메인 결과 기록에 한 줄 추가. 앞 결과와 펌웨어(CRC32)가 다르면 구분선 먼저</summary>
+    private void AddResult(ResultEntry r, bool scroll = true)
+    {
+        bool atEnd = !scroll || IsScrolledToEnd(LogList);
+        if (_lastResult != null && _lastResult.FirmwareKey != r.FirmwareKey)
+            _results.Add(new ResultRow(null, $"펌웨어 변경 · {r.FileText}"));
+        var row = new ResultRow(r, null);
+        _results.Add(row);
+        _lastResult = r;
+        while (_results.Count > 400) _results.RemoveAt(0);
         // 끝 따라가기: 사용자가 위로 올려 읽는 중이면 따라가지 않음
-        if (atEnd) LogList.ScrollIntoView(line);
+        if (scroll && atEnd) LogList.ScrollIntoView(row);
     }
 
     private static bool IsScrolledToEnd(DependencyObject list)

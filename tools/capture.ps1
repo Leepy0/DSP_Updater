@@ -138,6 +138,25 @@ $lw = [W]::GetForegroundWindow()
 if ($lw -ne $p.MainWindowHandle) { [W]::Close($lw) }
 Start-Sleep 1
 $p.Kill()
+Start-Sleep 2
+
+# 재실행 + 다른 펌웨어(.out 변경)로 한 번 더: 이전 결과 다시 표시 · 펌웨어 변경 구분선
+$out2 = Join-Path (Split-Path $Out) "app_2808_v2.out"
+python tools/make_sample_out.py $out2 1
+(Get-Item $out2).LastWriteTime = (Get-Date).AddMinutes(-5)
+@{ LastFile = $out2; Recent = "$out2|$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+  ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+$p = Start-Process $Exe -PassThru
+Start-Sleep 12
+$p.Refresh()
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+$win = $AE::FromHandle($p.MainWindowHandle)
+Shot "23-restart-history"
+Key "{F5}"
+for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $startCond)) { Write-Host "done2 after $i s"; break } }
+Start-Sleep 2
+Shot "24-firmware-changed-separator"
+$p.Kill()
 Remove-Item Env:DSPU_DEMO
 
 # history.csv를 메모장으로 열어 캡처

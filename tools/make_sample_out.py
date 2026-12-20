@@ -16,5 +16,6 @@ def coff(sections, entry):
         out += struct.pack(f"<{len(words)}H", *words)
     return bytes(out)
 
-text = [(i * 2654435761 >> 7) & 0xFFFF for i in range(0x9C00)]   # 약 78 KB
+seed = int(sys.argv[2]) if len(sys.argv) > 2 else 0          # 다른 펌웨어 흉내 (CRC가 달라짐)
+text = [((i + seed) * 2654435761 >> 7) & 0xFFFF for i in range(0x9C00)]   # 약 78 KB
 open(sys.argv[1], "wb").write(coff([(".text", 0x3E8000, text, 0x20), ("codestart", 0x3F7FF6, [0x007E, 0x8000], 0x20)], 0x3F7FF6))

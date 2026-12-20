@@ -314,15 +314,15 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="기록" Style="{StaticResource Caption}" />
+                        <TextBlock Text="결과 기록" Style="{StaticResource Caption}" />
                         <TextBlock Grid.Column="1" Style="{StaticResource Caption}">
-                            <Hyperlink Command="{x:Static ApplicationCommands.Find}">전체 보기 (Ctrl+L)</Hyperlink>
+                            <Hyperlink Command="{x:Static ApplicationCommands.Find}">상세 로그 (Ctrl+L)</Hyperlink>
                         </TextBlock>
                     </Grid>
                     <ListBox x:Name="LogList" Grid.Row="1" BorderThickness="0" Background="Transparent" Padding="20,0,20,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                             ItemTemplate="{StaticResource LogLineTemplate}" />
+                             ItemTemplate="{StaticResource ResultRowTemplate}" />
                 </Grid>
 
                 <Border Grid.Row="3" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />

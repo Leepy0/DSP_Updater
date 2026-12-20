@@ -84,5 +84,47 @@
                 <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
             </Grid>
         </DataTemplate>
+        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각). 펌웨어가 바뀌면 구분선 -->
+        <DataTemplate x:Key="ResultRowTemplate">
+            <Grid>
+                <Grid x:Name="Sep" Visibility="Collapsed" Margin="0,8,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding SeparatorText}" FontSize="12" Margin="8,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <Border Grid.Column="2" Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" VerticalAlignment="Center" />
+                </Grid>
+                <Grid x:Name="Line">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="56" />
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Entry.TimeText}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBlock x:Name="Res" Grid.Column="1" Text="{Binding Entry.ResultText}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Entry.AgvText}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="3" Text="{Binding Entry.FileText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Entry.File}" />
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                    <Setter TargetName="Sep" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.Result}" Value="ok">
+                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.Result}" Value="fail">
+                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </Application.Resources>
 </Application>
