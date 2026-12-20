@@ -124,6 +124,13 @@
                 <DataTrigger Binding="{Binding Entry.Result}" Value="fail">
                     <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.Result}" Value="cancel">
+                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.FlashEmpty}" Value="True">
+                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <Setter TargetName="Line" Property="ToolTip" Value="{Binding Entry.Warning}" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
     </Application.Resources>

@@ -20,8 +20,12 @@ public sealed class DeviceClient(ISerialLink link)
             var sw = System.Diagnostics.Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < timeoutMs)
             {
-                var r = Frame.Read(Link, Math.Max(1, timeoutMs - (int)sw.ElapsedMilliseconds));
-                if (r == null) break;
+                var r = Frame.Read(Link, Math.Max(1, timeoutMs - (int)sw.ElapsedMilliseconds), out bool timedOut);
+                if (r == null)
+                {
+                    if (timedOut) break;
+                    continue;       // 잡음 · CRC 오류: 남은 시간 동안 진짜 응답을 계속 기다림 (바로 재전송하지 않음)
+                }
                 var (rc, rs, rp) = r.Value;
                 if (rc != (cmd | 0x80) || rs != seq) continue;   // 이전 요청의 늦은 응답
                 if (rp.Length < 1) break;
@@ -40,8 +44,12 @@ public sealed class DeviceClient(ISerialLink link)
     public (byte Role, byte Major, byte Minor) Ping(int timeoutMs = 300, int retries = 3, CancellationToken ct = default)
     {
         byte[] p = Transact(Cmd.Ping, ReadOnlySpan<byte>.Empty, timeoutMs, retries, ct);
+        LastPingExtra = p.Length >= 5 ? Frame.U16(p, 3) : null;
         return (p.Length > 0 ? p[0] : (byte)0, p.Length > 1 ? p[1] : (byte)0, p.Length > 2 ? p[2] : (byte)0);
     }
+
+    /// <summary>마지막 PING 응답의 추가 워드 (커널: Flash API 버전 0x0302). 옛 로더는 null</summary>
+    public ushort? LastPingExtra { get; private set; }
 
     public void WriteRam(uint addr, ReadOnlySpan<ushort> words, CancellationToken ct)
     {
@@ -55,12 +63,12 @@ public sealed class DeviceClient(ISerialLink link)
         Transact(Cmd.Go, p.ToArray(), 1000, 3, ct);
     }
 
-    public void SetBaud(ushort brr, CancellationToken ct)
+    public void SetBaud(ushort brr, CancellationToken ct, int timeoutMs = 500, int retries = 3)
     {
         var p = new List<byte>();
         Frame.PutU16(p, brr);
         Frame.PutU16(p, 0);
-        Transact(Cmd.Baud, p.ToArray(), 500, 3, ct);
+        Transact(Cmd.Baud, p.ToArray(), timeoutMs, retries, ct);
     }
 
     public void Erase(ushort mask, int timeoutMs, CancellationToken ct)
@@ -68,8 +76,8 @@ public sealed class DeviceClient(ISerialLink link)
         var p = new List<byte>();
         Frame.PutU16(p, mask);
         Frame.PutU16(p, 0);
-        // erase는 다시 보내도 장치가 seq로 걸러 한 번만 실행
-        Transact(Cmd.Erase, p.ToArray(), timeoutMs, 1, ct);
+        // erase는 다시 보내도 장치가 seq로 걸러 한 번만 실행 (재전송은 보관한 응답만 받음)
+        Transact(Cmd.Erase, p.ToArray(), timeoutMs, 3, ct);
     }
 
     public void Program(uint addr, ReadOnlySpan<ushort> words, int timeoutMs, CancellationToken ct)

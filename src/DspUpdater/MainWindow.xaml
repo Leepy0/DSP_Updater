@@ -186,17 +186,27 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 오른쪽: 상태 · 단계 · 기록 · 시작 -->
-            <Grid Grid.Column="1" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+            <!-- 오른쪽: 상태 · 단계 · 기록 · 시작. 시작 버튼 줄을 먼저 아래에 붙여, 작은 화면 · 큰 배율에서도 잘리지 않게 -->
+            <DockPanel Grid.Column="1" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <Grid Margin="24,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap" />
+                        <Button x:Name="StartButton" Grid.Column="1" MinWidth="240" MaxWidth="320" Width="320" Height="56" FontSize="18" FontWeight="SemiBold"
+                                Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작" />
+                    </Grid>
+                </Border>
+            <Grid x:Name="RightPane" SizeChanged="OnRightPaneSizeChanged">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="1" />
-                    <RowDefinition Height="*" MinHeight="64" />
-                    <RowDefinition Height="1" />
-                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" MinHeight="48" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Margin="24,20,24,16">
+                <StackPanel x:Name="StatePanel" Margin="24,20,24,16">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -283,7 +293,7 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" TextWrapping="Wrap">
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -327,21 +337,11 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              ItemTemplate="{StaticResource ResultRowTemplate}" />
-                </Grid>
-
-                <Border Grid.Row="3" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
-
-                <!-- 주요 행동 -->
-                <Grid Grid.Row="4" Margin="24,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,16,0" />
-                    <Button x:Name="StartButton" Grid.Column="1" Width="320" Height="56" FontSize="18" FontWeight="SemiBold"
-                            Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작" />
+                    <TextBlock x:Name="LogEmpty" Grid.Row="1" Margin="24,4,24,0" Style="{StaticResource Caption}" IsHitTestVisible="False"
+                               Text="아직 기록 없음 · 업데이트하면 결과가 AGV별로 여기 쌓임" />
                 </Grid>
             </Grid>
+            </DockPanel>
         </Grid>
 
         <!-- 상태 막대 -->

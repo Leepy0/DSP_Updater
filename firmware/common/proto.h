@@ -28,6 +28,7 @@
 #define ROLE_KERNEL  2
 
 #define MAX_DATA_WORDS   512
+#define RESP_MAX         16                         /* handler 응답 바이트 상한 (status 포함) */
 #define MAX_PAYLOAD      (4 + 2 * MAX_DATA_WORDS)   /* 바이트 */
 
 /* 받은 프레임: payload는 2바이트씩 워드로 묶어 둠 (하위 바이트 먼저) */
@@ -38,7 +39,7 @@ typedef struct {
     Uint16 w[MAX_PAYLOAD / 2];
 } Frame;
 
-/* 장치별 명령 처리. resp[0] = status, 이어서 응답 바이트. 응답 바이트 수를 돌려줌.
+/* 장치별 명령 처리. resp[0] = status, 이어서 응답 바이트(최대 RESP_MAX). 응답 바이트 수를 돌려줌.
  * *after = 응답을 다 보낸 뒤 할 일 (AFTER_*) */
 #define AFTER_NONE  0
 #define AFTER_GO    1

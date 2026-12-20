@@ -80,7 +80,7 @@ public partial class MainWindow
             _updLatest = r;
             _updError = null;
             _updCheckedAt = DateTime.Now;
-            if (r == null || r.Version <= Updater.CurrentVersion)
+            if (r == null || !Updater.IsNewer(r.Version))
             {
                 _updRelease = null;
                 if (_updState == UpdState.Available) _updState = UpdState.None;
@@ -185,7 +185,10 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) != true) return;
         try
         {
-            await Updater.DownloadToAsync(_updLatest, dlg.FileName, new Progress<double>(), CancellationToken.None);
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            ShowToast("최신 버전 파일로 저장 중…");
+            await Updater.DownloadToAsync(_updLatest, dlg.FileName, new Progress<double>(p => ShowToast($"최신 버전 파일로 저장 중 {p:0}%")), cts.Token);
+            ShowToast("저장 완료");
             Updater.ShowInFolder(dlg.FileName);
         }
         catch (Exception ex)
@@ -194,10 +197,17 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>닫을 때: 받아 둔 exe로 교체. 업데이트 중에는 하지 않음</summary>
+    /// <summary>
+    /// 닫을 때: 받아 둔 exe로 교체 (이름 바꾸기 두 번). 업데이트 중 · Windows 종료 중 · 같은 프로그램 창이 더 있으면 다음에 닫을 때로 미룸
+    /// </summary>
     private void ApplyUpdateOnClose()
     {
         if (_updPending == null || !Updater.CanSelfUpdate) return;
+        if (App.IsSessionEnding || Updater.OtherInstanceRunning())
+        {
+            _restartAfterClose = false;
+            return;
+        }
         try
         {
             Updater.Apply(_updPending);
@@ -245,7 +255,8 @@ public partial class MainWindow
             string loaderText;
             try
             {
-                loaderText = $"업데이트용 로더: {Loaders.Load().Source}";
+                loaderText = $"업데이트용 로더: {Loaders.Load(_useExternalLoaders == true).Source}" +
+                             (Loaders.ExternalPresent && _useExternalLoaders != true ? $" · {Loaders.FolderPath}에 외부 로더 있음 (시작할 때 확인)" : "");
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException)
             {

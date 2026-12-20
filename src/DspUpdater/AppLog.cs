@@ -4,16 +4,30 @@ using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using DspUpdater.Core;
 
 namespace DspUpdater;
 
 /// <summary>
 /// 현장 기록: 날짜별 기록 파일(logs\yyyy-MM-dd.log)과 업데이트 결과 한 줄씩(logs\history.csv).
-/// 쓰기 실패는 화면 동작을 막지 않음
+/// 쓰기 실패는 화면 동작을 막지 않지만 버리지도 않음: 못 쓴 줄은 보관했다가 다음 쓰기 때 먼저 씀
+/// (history.csv를 Excel로 열어 두면 Excel이 파일을 잠그므로). 보관 중이면 HistoryPending으로 화면에 알림
 /// </summary>
 public static class AppLog
 {
+    private static readonly object Gate = new();
+    private static readonly List<(string Path, string Text)> Pending = new();
+
+    /// <summary>쓰지 못하고 보관 중인 history.csv 줄 수</summary>
+    public static int HistoryPending
+    {
+        get
+        {
+            lock (Gate) return Pending.Count(p => p.Path == HistoryPath);
+        }
+    }
+
     public static string Folder => AppSettings.LogDir;
     private static string HistoryPath => Path.Combine(Folder, "history.csv");
 
@@ -22,6 +36,9 @@ public static class AppLog
         string level3 = level switch { LogLevel.Warn => "WARN", LogLevel.Error => "ERROR", _ => "INFO" };
         Append(Path.Combine(Folder, $"{at:yyyy-MM-dd}.log"), $"{at:HH:mm:ss.fff} {level3,-5} {message}{Environment.NewLine}");
     }
+
+    /// <summary>detail 열 머리: 플래시를 지운 뒤 멈춤 (장치에 펌웨어 없음)</summary>
+    public const string FlashErased = "flash erased";
 
     private const string HistoryHeader = "time,port,file,crc32,result,seconds,baud,detail,agv_type,agv_id,eeprom,file_time";
 
@@ -35,14 +52,15 @@ public static class AppLog
             Append(HistoryPath, HistoryHeader + Environment.NewLine);
         string ee = agv == null ? "none" : agv.Blank ? "blank" : !agv.ChecksumOk ? "checksum" : "ok";
         string line = string.Join(",",
-            now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), Csv(port), Csv(file), $"0x{crc:X8}", result,
-            seconds.ToString("0.0", CultureInfo.InvariantCulture), baud.ToString(CultureInfo.InvariantCulture), Csv(detail),
+            now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), CsvField(port), CsvField(file), $"0x{crc:X8}", result,
+            seconds.ToString("0.0", CultureInfo.InvariantCulture), baud.ToString(CultureInfo.InvariantCulture), CsvField(detail),
             agv == null || agv.Blank ? "" : agv.Type.ToString(CultureInfo.InvariantCulture),
             agv == null || agv.Blank ? "" : agv.Id.ToString(CultureInfo.InvariantCulture), ee,
             fileTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "");
         Append(HistoryPath, line + Environment.NewLine);
         return new ResultEntry(now, result, file, fileTime, crc,
-            agv == null || agv.Blank ? null : agv.Type, agv == null || agv.Blank ? null : agv.Id, ee);
+            agv == null || agv.Blank ? null : agv.Type, agv == null || agv.Blank ? null : agv.Id, ee,
+            detail.StartsWith(FlashErased, StringComparison.Ordinal));
     }
 
     /// <summary>최근 결과 (오래된 것부터). 재실행 때 메인 기록에 다시 표시</summary>
@@ -53,21 +71,22 @@ public static class AppLog
             if (!File.Exists(HistoryPath)) return [];
             var lines = File.ReadLines(HistoryPath, Encoding.UTF8).ToList();
             if (lines.Count < 2) return [];
-            string[] head = SplitCsv(lines[0].TrimStart('\uFEFF'));
+            string[] head = Csv.Split(lines[0].TrimStart('\uFEFF'));
             int Col(string n) => Array.IndexOf(head, n);
             int cTime = Col("time"), cFile = Col("file"), cCrc = Col("crc32"), cRes = Col("result"),
-                cType = Col("agv_type"), cId = Col("agv_id"), cEe = Col("eeprom"), cFt = Col("file_time");
+                cType = Col("agv_type"), cId = Col("agv_id"), cEe = Col("eeprom"), cFt = Col("file_time"), cDetail = Col("detail");
             var list = new List<ResultEntry>();
             foreach (string l in lines.Skip(Math.Max(1, lines.Count - max)))
             {
-                string[] c = SplitCsv(l);
+                string[] c = Csv.Split(l);
                 string At(int i) => i >= 0 && i < c.Length ? c[i] : "";
                 if (!DateTime.TryParseExact(At(cTime), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime t)) continue;
                 DateTime? ft = DateTime.TryParseExact(At(cFt), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime f) ? f : null;
                 uint crc = uint.TryParse(At(cCrc).Replace("0x", ""), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint cv) ? cv : 0;
                 int? type = int.TryParse(At(cType), out int tv) ? tv : null;
                 int? id = int.TryParse(At(cId), out int iv) ? iv : null;
-                list.Add(new ResultEntry(t, At(cRes), At(cFile), ft, crc, type, id, cEe < 0 ? "none" : At(cEe)));
+                list.Add(new ResultEntry(t, At(cRes), At(cFile).TrimStart('\''), ft, crc, type, id, cEe < 0 ? "none" : At(cEe),
+                    At(cDetail).StartsWith(FlashErased, StringComparison.Ordinal)));
             }
             return list;
         }
@@ -77,26 +96,33 @@ public static class AppLog
         }
     }
 
-    private static string[] SplitCsv(string line)
+    /// <summary>같은 펌웨어 파일 이름으로 성공했던 AGV TYPE (지우기 전 대상 확인용)</summary>
+    public static int[] KnownAgvTypes(string fileName)
     {
-        var r = new List<string>();
-        var sb = new StringBuilder();
-        bool q = false;
-        for (int i = 0; i < line.Length; i++)
+        try
         {
-            char ch = line[i];
-            if (q)
+            if (!File.Exists(HistoryPath) || fileName.Length == 0) return [];
+            using var fs = new FileStream(HistoryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var rd = new StreamReader(fs, Encoding.UTF8);
+            string? first = rd.ReadLine();
+            if (first == null) return [];
+            string[] head = Csv.Split(first.TrimStart('\uFEFF'));
+            int cFile = Array.IndexOf(head, "file"), cRes = Array.IndexOf(head, "result"), cType = Array.IndexOf(head, "agv_type");
+            if (cFile < 0 || cRes < 0 || cType < 0) return [];
+            var types = new HashSet<int>();
+            for (string? l = rd.ReadLine(); l != null; l = rd.ReadLine())
             {
-                if (ch == '"' && i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
-                else if (ch == '"') q = false;
-                else sb.Append(ch);
+                string[] c = Csv.Split(l);
+                if (c.Length <= Math.Max(cFile, Math.Max(cRes, cType)) || c[cRes] != "ok") continue;
+                if (!string.Equals(Path.GetFileName(c[cFile].TrimStart('\'')), fileName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (int.TryParse(c[cType], NumberStyles.Integer, CultureInfo.InvariantCulture, out int t)) types.Add(t);
             }
-            else if (ch == '"') q = true;
-            else if (ch == ',') { r.Add(sb.ToString()); sb.Clear(); }
-            else sb.Append(ch);
+            return types.ToArray();
         }
-        r.Add(sb.ToString());
-        return r.ToArray();
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     /// <summary>오늘 성공 · 실패 건수 (취소 제외)</summary>
@@ -105,16 +131,11 @@ public static class AppLog
         try
         {
             if (!File.Exists(HistoryPath)) return (0, 0);
-            string today = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            int ok = 0, fail = 0;
-            foreach (string l in File.ReadLines(HistoryPath, Encoding.UTF8).Where(l => l.StartsWith(today, StringComparison.Ordinal)))
-            {
-                string[] c = l.Split(',');
-                if (c.Length < 5) continue;
-                if (c[4] == "ok") ok++;
-                else if (c[4] == "fail") fail++;
-            }
-            return (ok, fail);
+            using var fs = new FileStream(HistoryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var rd = new StreamReader(fs, Encoding.UTF8);
+            var lines = new List<string>();
+            for (string? l = rd.ReadLine(); l != null; l = rd.ReadLine()) lines.Add(l);
+            return Csv.CountDay(lines, DateTime.Now);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -131,38 +152,71 @@ public static class AppLog
             string? first = File.ReadLines(HistoryPath, Encoding.UTF8).FirstOrDefault();
             if (first == null || first.TrimStart('\uFEFF') == HistoryHeader) return;
             var rest = File.ReadLines(HistoryPath, Encoding.UTF8).Skip(1).ToList();
-            File.WriteAllLines(HistoryPath, new[] { HistoryHeader }.Concat(rest), Encoding.UTF8);
+            // 임시 파일에 다 쓴 뒤 바꿔 끼움: 중간에 실패해도 기존 기록이 잘리지 않음
+            string tmp = HistoryPath + ".tmp";
+            File.WriteAllLines(tmp, new[] { HistoryHeader }.Concat(rest), Encoding.UTF8);
+            File.Move(tmp, HistoryPath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }
 
-    private static string Csv(string s) => s.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{s.Replace("\"", "\"\"").Replace('\n', ' ').Replace('\r', ' ')}\"" : s;
+    private static string CsvField(string s) => Csv.Field(s);
 
-    private static void Append(string path, string text)
+    /// <summary>
+    /// 덧붙여 쓰기: 보관 중인 줄부터 순서대로. 잠겨 있으면 잠깐씩 세 번 다시 시도하고, 그래도 안 되면 보관 (프로그램 종료 전까지)
+    /// </summary>
+    private static bool Append(string path, string text)
     {
-        try
+        lock (Gate)
         {
-            Directory.CreateDirectory(Folder);
-            File.AppendAllText(path, text, Encoding.UTF8);
+            Pending.Add((path, text));
+            while (Pending.Count > 0)
+            {
+                var (p, t) = Pending[0];
+                if (!TryAppend(p, t)) return false;
+                Pending.RemoveAt(0);
+            }
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    }
+
+    private static bool TryAppend(string path, string text)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            // 디스크 · 권한 문제는 무시 (화면 기록은 남음)
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                byte[] b = Encoding.UTF8.GetBytes(text);
+                if (fs.Length == 0) fs.Write(Encoding.UTF8.GetPreamble());
+                fs.Write(b);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+            }
         }
+        return false;
     }
 }
 
 /// <summary>업데이트 결과 한 줄 (메인 기록 · history.csv)</summary>
-public sealed record ResultEntry(DateTime At, string Result, string File, DateTime? FileTime, uint Crc, int? AgvType, int? AgvId, string Eeprom)
+public sealed record ResultEntry(DateTime At, string Result, string File, DateTime? FileTime, uint Crc, int? AgvType, int? AgvId, string Eeprom,
+                                 bool FlashEmpty = false)
 {
+    /// <summary>표시용 주의 문구: 지운 뒤 멈춰 장치에 펌웨어가 없음</summary>
+    public string? Warning => FlashEmpty ? "장치에 펌웨어 없음 · 다시 업데이트 필요" : null;
+
     public string TimeText => At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
     public string ResultText => Result switch { "ok" => "성공", "fail" => "실패", "cancel" => "취소", _ => Result };
     public string AgvText => AgvType is int t && AgvId is int i
         ? $"TYPE {t} · ID {i}" + (Eeprom == "checksum" ? " (체크섬 불일치)" : "")
         : Eeprom == "blank" ? "EEPROM 비어 있음" : "TYPE·ID 미확인";
-    public string FileText => System.IO.Path.GetFileName(File) + (FileTime is DateTime f ? $" ({f:MM-dd HH:mm})" : "");
+    public string FileText => (FlashEmpty ? "펌웨어 없음 · " : "") + System.IO.Path.GetFileName(File) + (FileTime is DateTime f ? $" ({f:MM-dd HH:mm})" : "");
     /// <summary>같은 펌웨어인지 (CRC32로 판단, 없으면 파일 이름·시각)</summary>
     public string FirmwareKey => Crc != 0 ? $"{Crc:X8}" : FileText;
 }

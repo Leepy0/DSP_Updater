@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using DspUpdater.Core;
 
 namespace DspUpdater;
 
@@ -17,7 +18,7 @@ namespace DspUpdater;
 public sealed record ReleaseInfo(Version Version, string Notes, string PageUrl, string AssetUrl, long Size,
                                  string? Sha256, string? Sha256Url, DateTimeOffset Published);
 
-/// <summary>받아서 검증까지 끝난 새 exe (종료할 때 교체)</summary>
+/// <summary>받아서 검증까지 끝난 새 exe. Path = exe 옆에 미리 복사해 둔 .new (종료할 때 이름만 바꿈)</summary>
 public sealed record PendingUpdate(Version Version, string Path, string Sha256);
 
 /// <summary>업데이트 실패: 사용자 문구(원인) + 해결</summary>
@@ -30,8 +31,9 @@ public sealed class UpdateException(string message, string fix, Exception? inner
 }
 
 /// <summary>
-/// 자동 업데이트: GitHub 최신 정식 릴리스 확인 → 받기(SHA-256 검증) → 종료할 때 exe 교체.
-/// 실행 중인 exe는 덮어쓸 수 없지만 이름은 바꿀 수 있으므로 현재 exe → .old, 새 exe → 원래 이름.
+/// 자동 업데이트: GitHub 최신 정식 릴리스 확인 → 서명한 매니페스트로 SHA-256 확인 → 받기 → exe 옆 .new로 복사 → 종료할 때 이름만 바꿈.
+/// 매니페스트(DspUpdater.json)는 CI가 비밀 키로 서명(DspUpdater.json.sig)하고, 프로그램은 아래 공개 키로 확인:
+/// 릴리스 파일만 바꿔치기해서는(같은 곳의 해시도 함께 바꿔도) 설치되지 않음.
 /// .old는 한 세대 보관해 '이전 버전으로 되돌리기'에 씀
 /// </summary>
 public static class Updater
@@ -39,6 +41,20 @@ public static class Updater
     public const string Repo = "Leepy0/DSP_Updater";
     public const string AssetName = "DspUpdater.exe";
     private const string ManifestName = "DspUpdater.json";
+
+    /// <summary>
+    /// 매니페스트 서명 확인용 공개 키 (ECDSA P-256). 짝인 비밀 키는 저장소 Actions 비밀값 UPDATE_SIGNING_KEY에만 있음.
+    /// 키를 바꿀 때는 새 공개 키를 넣은 버전을 옛 키로 서명해 한 번 배포한 뒤 비밀값을 바꿈
+    /// </summary>
+    public const string SigningPublicKeyPem = """
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErwwikWc8c9bimSnRGbC/8qcADBD9
+        mQpt0tU1YN66hAZFJSm1UehYoss95pYCHci90JvQRCsD+iS3YeskOP+ccA==
+        -----END PUBLIC KEY-----
+        """;
+
+    /// <summary>받는 중 이 시간 동안 데이터가 한 바이트도 안 오면 중단</summary>
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
     public static string ReleasesPage => $"https://github.com/{Repo}/releases";
 
     /// <summary>최신 정식 버전 exe 고정 주소 (버전이 바뀌어도 같음, 브라우저로 직접 받기)</summary>
@@ -53,7 +69,7 @@ public static class Updater
         Assembly asm = typeof(Updater).Assembly;
         string info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
         string[] parts = info.Split('+', 2);
-        CurrentVersion = TryParseVersion(parts[0], out Version v) ? v : Normalize(asm.GetName().Version ?? new Version(0, 0, 0));
+        CurrentVersion = Versions.TryParse(parts[0], out Version v) ? v : Versions.Normalize(asm.GetName().Version ?? new Version(0, 0, 0));
         Commit = parts.Length > 1 && parts[1].Length >= 7 ? parts[1][..7] : null;
         Channel = asm.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "BuildChannel")?.Value ?? "";
         Http = CreateClient();
@@ -77,7 +93,10 @@ public static class Updater
     public static bool CanSelfUpdate => Channel is "release" or "dev" && ExePath != null;
 
     public static string? ExePath => Environment.ProcessPath;
-    private static string? OldPath => ExePath != null ? ExePath + ".old" : null;
+    private static string? OldPath => ExePath != null ? ExeSwap.OldPath(ExePath) : null;
+
+    /// <summary>원격 버전이 받을 만한 새 버전인지 (테스트 빌드는 같은 번호의 정식 배포도 받음)</summary>
+    public static bool IsNewer(Version remote) => Versions.IsNewer(remote, CurrentVersion, Channel);
 
     private static string UpdateDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DspUpdater", "updates");
@@ -126,23 +145,16 @@ public static class Updater
         return null;
     }
 
-    /// <summary>릴리스에 함께 올린 DspUpdater.json (버전 · SHA-256 · 크기 · 변경 내용). 없으면 null</summary>
+    /// <summary>릴리스에 함께 올린 DspUpdater.json (버전 · SHA-256 · 크기 · 변경 내용). 없으면 null. 서명은 받기 전에 따로 확인</summary>
     private static async Task<ReleaseInfo?> FromManifestAsync(CancellationToken ct)
     {
         using HttpResponseMessage res = await Http.GetAsync($"https://github.com/{Repo}/releases/latest/download/{ManifestName}", ct);
         if (res.StatusCode == HttpStatusCode.NotFound) return null;
         res.EnsureSuccessStatusCode();
-        using JsonDocument doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
-        JsonElement m = doc.RootElement;
-        if (!TryParseVersion(Str(m, "version"), out Version version)) return null;
-        string tag = "v" + version.ToString(3);
-        string file = Str(m, "file") is { Length: > 0 } f ? f : AssetName;
-        string sha = Str(m, "sha256");
-        DateTimeOffset published = DateTimeOffset.TryParse(Str(m, "published"), out DateTimeOffset p) ? p : DateTimeOffset.Now;
-        return new ReleaseInfo(version, Str(m, "notes"), Str(m, "page") is { Length: > 0 } page ? page : $"{ReleasesPage}/tag/{tag}",
-            $"{ReleasesPage}/download/{tag}/{file}",
-            m.TryGetProperty("size", out JsonElement s) && s.ValueKind == JsonValueKind.Number ? s.GetInt64() : 0,
-            sha.Length == 64 ? sha.ToLowerInvariant() : null, $"{ReleasesPage}/download/{tag}/{file}.sha256", published);
+        UpdateManifest m = UpdateManifest.Parse(await ReadLimitedAsync(res, 256 * 1024, ct), Repo);
+        string tag = "v" + m.Version.ToString(3);
+        return new ReleaseInfo(m.Version, m.Notes, m.Page, $"{ReleasesPage}/download/{tag}/{m.File}", m.Size, m.Sha256,
+            $"{ReleasesPage}/download/{tag}/{m.File}.sha256", m.Published == DateTimeOffset.MinValue ? DateTimeOffset.Now : m.Published);
     }
 
     /// <summary>매니페스트가 없는 릴리스: releases/latest → releases/tag/vX.Y.Z 로 넘어가는 주소에서 버전만 읽음</summary>
@@ -152,7 +164,7 @@ public static class Updater
         res.EnsureSuccessStatusCode();
         string final = res.RequestMessage?.RequestUri?.AbsolutePath ?? "";
         int i = final.LastIndexOf("/tag/", StringComparison.Ordinal);
-        if (i < 0 || !TryParseVersion(Uri.UnescapeDataString(final[(i + 5)..]), out Version version)) return null;
+        if (i < 0 || !Versions.TryParse(Uri.UnescapeDataString(final[(i + 5)..]), out Version version)) return null;
         string tag = "v" + version.ToString(3);
         return new ReleaseInfo(version, "", $"{ReleasesPage}/tag/{tag}", $"{ReleasesPage}/download/{tag}/{AssetName}", 0,
             null, $"{ReleasesPage}/download/{tag}/{AssetName}.sha256", DateTimeOffset.Now);
@@ -171,7 +183,7 @@ public static class Updater
 
         using JsonDocument doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
         JsonElement r = doc.RootElement;
-        if (!TryParseVersion(Str(r, "tag_name"), out Version version)) return null;
+        if (!Versions.TryParse(Str(r, "tag_name"), out Version version)) return null;
 
         JsonElement? exe = null;
         string? shaUrl = null;
@@ -193,83 +205,150 @@ public static class Updater
 
     // ───────────── 받기 ─────────────
 
-    /// <summary>새 exe 받기 → SHA-256 검증. 이미 받아 둔 같은 파일이 있으면 그대로 씀</summary>
+    /// <summary>
+    /// 새 exe 받기 → 서명한 매니페스트의 SHA-256으로 검증 → exe 옆 .new로 복사. 이미 받아 둔 같은 파일이 있으면 그대로 씀
+    /// </summary>
     public static async Task<PendingUpdate> DownloadAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct)
     {
-        string expected = await ExpectedShaAsync(r, ct);
+        string exe = ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 직접 받기");
+        UpdateManifest m = await SignedManifestAsync(r, ct);
         Directory.CreateDirectory(UpdateDir);
-        string target = Path.Combine(UpdateDir, $"DspUpdater_{r.Version.ToString(3)}.exe");
-        if (File.Exists(target) && await Task.Run(() => HashFile(target), ct) == expected)
-            return new PendingUpdate(r.Version, target, expected);
-        await DownloadFileAsync(r, target, expected, progress, ct);
-        return new PendingUpdate(r.Version, target, expected);
+        string target = Path.Combine(UpdateDir, $"DspUpdater_{m.Version.ToString(3)}.exe");
+        if (!(File.Exists(target) && await Task.Run(() => ExeSwap.HashFile(target), ct) == m.Sha256))
+            await DownloadFileAsync(AssetUrl(m), target, m, progress, ct);
+        string staged;
+        try
+        {
+            staged = await Task.Run(() => ExeSwap.Stage(target, exe, m.Sha256), ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new UpdateException($"프로그램 폴더에 새 파일 복사 실패 ({ex.Message})", "'파일로 저장'으로 받아 직접 교체", ex);
+        }
+        ExeSwap.TryDelete(target);
+        return new PendingUpdate(m.Version, staged, m.Sha256);
     }
 
     /// <summary>
-    /// 지정한 위치에 최신 exe 저장 (다른 PC에 옮기거나 직접 바꿀 때).
-    /// 프로그램이 직접 받은 파일은 '인터넷에서 받음' 표시가 없어 SmartScreen 경고가 뜨지 않음
+    /// 지정한 위치에 최신 exe 저장 (다른 PC에 옮기거나 직접 바꿀 때). 서명 · SHA-256 검증은 자동 업데이트와 같음.
+    /// 프로그램이 직접 받은 파일은 '인터넷에서 받음' 표시가 없어 SmartScreen 경고가 뜨지 않음 (서명 검증을 거친 파일만 저장)
     /// </summary>
     public static async Task DownloadToAsync(ReleaseInfo r, string path, IProgress<double> progress, CancellationToken ct)
     {
-        string expected = await ExpectedShaAsync(r, ct);
-        await DownloadFileAsync(r, path, expected, progress, ct);
+        UpdateManifest m = await SignedManifestAsync(r, ct);
+        await DownloadFileAsync(AssetUrl(m), path, m, progress, ct);
     }
 
-    private static async Task<string> ExpectedShaAsync(ReleaseInfo r, CancellationToken ct) =>
-        (r.Sha256 ?? await FetchShaAsync(r.Sha256Url, ct)
-            ?? throw new UpdateException("릴리스에 검증용 SHA-256 정보 없음", "릴리스 페이지에서 직접 받기")).ToLowerInvariant();
+    private static string AssetUrl(UpdateManifest m) => $"{ReleasesPage}/download/v{m.Version.ToString(3)}/{m.File}";
 
-    /// <summary>임시 파일(.partial)로 받고 SHA-256이 맞을 때만 target으로 옮김</summary>
-    private static async Task DownloadFileAsync(ReleaseInfo r, string target, string expected, IProgress<double> progress, CancellationToken ct)
+    /// <summary>
+    /// 그 버전 릴리스의 DspUpdater.json과 서명(.sig)을 받아 공개 키로 확인. 확인 방법(매니페스트 · 리다이렉트 · API)과
+    /// 상관없이 받기 전에는 항상 이 경로를 거침: 서명이 없거나 틀리면 받지 않음
+    /// </summary>
+    private static async Task<UpdateManifest> SignedManifestAsync(ReleaseInfo r, CancellationToken ct)
+    {
+        string tag = "v" + r.Version.ToString(3);
+        string url = $"{ReleasesPage}/download/{tag}/{ManifestName}";
+        byte[] json, sig;
+        using (HttpResponseMessage res = await Http.GetAsync(url, ct))
+        {
+            if (res.StatusCode == HttpStatusCode.NotFound)
+                throw new UpdateException("릴리스에 매니페스트 없음 · 서명 확인 불가", "릴리스 페이지에서 직접 받기");
+            res.EnsureSuccessStatusCode();
+            json = await ReadLimitedAsync(res, 256 * 1024, ct);
+        }
+        using (HttpResponseMessage res = await Http.GetAsync(url + ".sig", ct))
+        {
+            if (res.StatusCode == HttpStatusCode.NotFound)
+                throw new UpdateException("릴리스 서명 없음 · 받지 않음", "릴리스 페이지에서 직접 받기 · 배포 담당자에게 알림");
+            res.EnsureSuccessStatusCode();
+            sig = await ReadLimitedAsync(res, 4096, ct);
+        }
+        if (!UpdateManifest.VerifySignature(json, sig, SigningPublicKeyPem))
+            throw new UpdateException("릴리스 서명 불일치 · 받지 않음", "릴리스가 바뀌었을 수 있음 · 배포 담당자에게 알림");
+        UpdateManifest m;
+        try
+        {
+            m = UpdateManifest.Parse(json, Repo);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new UpdateException($"매니페스트 오류 ({ex.Message})", "릴리스 페이지에서 직접 받기", ex);
+        }
+        if (m.Version != r.Version)
+            throw new UpdateException($"매니페스트 버전({m.Version.ToString(3)})이 릴리스({r.Version.ToString(3)})와 다름", "릴리스 페이지에서 직접 받기");
+        return m;
+    }
+
+    private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage res, int max, CancellationToken ct)
+    {
+        if (res.Content.Headers.ContentLength > max) throw new UpdateException("응답이 너무 큼", "잠시 뒤 다시 확인");
+        await using Stream s = await res.Content.ReadAsStreamAsync(ct);
+        var ms = new MemoryStream();
+        var buf = new byte[8192];
+        int n;
+        while ((n = await s.ReadAsync(buf, ct)) > 0)
+        {
+            if (ms.Length + n > max) throw new UpdateException("응답이 너무 큼", "잠시 뒤 다시 확인");
+            ms.Write(buf, 0, n);
+        }
+        return ms.ToArray();
+    }
+
+    /// <summary>임시 파일(.partial)로 받고 SHA-256이 맞을 때만 target으로 옮김. 30초 동안 데이터가 없거나 크기를 넘으면 중단</summary>
+    private static async Task DownloadFileAsync(string url, string target, UpdateManifest m, IProgress<double> progress, CancellationToken ct)
     {
         string part = target + ".partial";
         try
         {
-            using (HttpResponseMessage res = await Http.GetAsync(r.AssetUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            idle.CancelAfter(IdleTimeout);
+            using (HttpResponseMessage res = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, idle.Token))
             {
                 res.EnsureSuccessStatusCode();
-                long total = res.Content.Headers.ContentLength ?? r.Size;
-                await using Stream src = await res.Content.ReadAsStreamAsync(ct);
+                long total = m.Size;
+                await using Stream src = await res.Content.ReadAsStreamAsync(idle.Token);
                 await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
                 var buf = new byte[81920];
                 long done = 0;
                 double reported = -1;
                 int n;
-                while ((n = await src.ReadAsync(buf, ct)) > 0)
+                while (true)
                 {
-                    await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                    idle.CancelAfter(IdleTimeout);
+                    n = await src.ReadAsync(buf, idle.Token);
+                    if (n <= 0) break;
                     done += n;
-                    double pct = total > 0 ? done * 100.0 / total : 0;
+                    if (done > total) throw new UpdateException("받은 파일이 예상 크기보다 큼", "네트워크 상태 확인 후 다시 받기");
+                    await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                    double pct = done * 100.0 / total;
                     if (pct - reported >= 1)
                     {
                         progress.Report(pct);
                         reported = pct;
                     }
                 }
+                await dst.FlushAsync(ct);
             }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            ExeSwap.TryDelete(part);
+            throw new UpdateException($"받기 중 {IdleTimeout.TotalSeconds:0}초 동안 응답 없음", "네트워크 · 프록시 확인 후 다시 받기");
         }
         catch (Exception)
         {
-            TryDelete(part);   // 취소 · 끊김: 반쯤 받은 파일을 남기지 않음
+            ExeSwap.TryDelete(part);   // 취소 · 끊김: 반쯤 받은 파일을 남기지 않음
             throw;
         }
 
-        string actual = await Task.Run(() => HashFile(part), ct);
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        string actual = await Task.Run(() => ExeSwap.HashFile(part), ct);
+        if (!actual.Equals(m.Sha256, StringComparison.OrdinalIgnoreCase))
         {
-            TryDelete(part);
+            ExeSwap.TryDelete(part);
             throw new UpdateException("받은 파일 손상 (SHA-256 불일치)", "네트워크 상태 확인 후 다시 받기");
         }
         File.Move(part, target, overwrite: true);
-    }
-
-    private static async Task<string?> FetchShaAsync(string? url, CancellationToken ct)
-    {
-        if (string.IsNullOrEmpty(url)) return null;
-        string text = await Http.GetStringAsync(url, ct);
-        // "해시  파일명" 또는 "해시 *파일명"
-        string first = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-        return first.Length == 64 ? first.ToLowerInvariant() : null;
     }
 
     // ───────────── 받아 둔 업데이트 (설정에 기록) ─────────────
@@ -278,7 +357,7 @@ public static class Updater
     {
         if (!settings.TryGetValue(PendingKey, out string? v)) return null;
         string[] p = v.Split('|');
-        if (p.Length == 3 && TryParseVersion(p[0], out Version ver) && ver > CurrentVersion && File.Exists(p[1]))
+        if (p.Length == 3 && Versions.TryParse(p[0], out Version ver) && IsNewer(ver) && File.Exists(p[1]))
             return new PendingUpdate(ver, p[1], p[2]);
         // 이미 적용됐거나 파일이 없어짐
         if (p.Length >= 2) TryDelete(p[1]);
@@ -312,34 +391,24 @@ public static class Updater
         }
     }
 
-    /// <summary>받아 둔 exe로 교체 (현재 exe → .old). 실패하면 현재 exe를 그대로 두고 예외</summary>
-    public static void Apply(PendingUpdate p) =>
-        Apply(p, ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 직접 받기"));
-
-    internal static void Apply(PendingUpdate p, string exe)
+    /// <summary>받아 둔 exe로 교체 (현재 exe → .old, .new → exe, 이름 바꾸기 두 번). 실패하면 현재 exe를 그대로 두고 예외</summary>
+    public static void Apply(PendingUpdate p)
     {
-        string old = exe + ".old";
-        if (!File.Exists(p.Path) || !HashFile(p.Path).Equals(p.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new UpdateException("받아 둔 업데이트 파일 없음 또는 손상", "정보(ⓘ) 창에서 다시 받기") { DropPending = true };
+        string exe = ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 직접 받기");
+        if (!p.Path.Equals(ExeSwap.StagedPath(exe), StringComparison.OrdinalIgnoreCase))
+            throw new UpdateException("받아 둔 업데이트 위치가 다름 (프로그램 위치가 바뀜)", "정보(ⓘ) 창에서 다시 받기") { DropPending = true };
         try
         {
-            if (File.Exists(old)) File.Delete(old);
+            ExeSwap.Apply(exe, p.Sha256);
         }
-        catch (Exception ex)
+        catch (InvalidDataException ex)
         {
-            throw new UpdateException("이전 버전 파일(.old) 삭제 불가", "이전 버전으로 실행 중인 창 모두 닫은 뒤 다시 시도", ex);
+            throw new UpdateException("받아 둔 업데이트 파일 없음 또는 손상", "정보(ⓘ) 창에서 다시 받기", ex) { DropPending = true };
         }
-        File.Move(exe, old);
-        try
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            File.Copy(p.Path, exe);
+            throw new UpdateException($"프로그램 교체 실패 ({ex.Message})", "같은 프로그램 창 모두 닫은 뒤 다시 시도", ex);
         }
-        catch (Exception)
-        {
-            File.Move(old, exe);   // 원래대로
-            throw;
-        }
-        TryDelete(p.Path);
     }
 
     /// <summary>되돌릴 이전 버전 (.old) 버전 문자열, 없으면 null</summary>
@@ -350,7 +419,7 @@ public static class Updater
             string? old = OldPath;
             if (old == null || !File.Exists(old)) return null;
             string? pv = FileVersionInfo.GetVersionInfo(old).ProductVersion;
-            return pv != null && TryParseVersion(pv.Split('+')[0], out Version v) ? v.ToString(3) : "이전 버전";
+            return pv != null && Versions.TryParse(pv.Split('+')[0], out Version v) ? v.ToString(3) : "이전 버전";
         }
     }
 
@@ -358,21 +427,36 @@ public static class Updater
     public static void Rollback() =>
         Rollback(ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 이전 버전 직접 받기"));
 
-    internal static void Rollback(string exe)
+    internal static void Rollback(string exe) => ExeSwap.Rollback(exe);
+
+    /// <summary>같은 exe가 다른 창으로도 실행 중인지 (그러면 닫을 때 교체를 미룸)</summary>
+    public static bool OtherInstanceRunning()
     {
-        string old = exe + ".old";
-        string tmp = exe + ".rollback";
-        if (File.Exists(tmp)) File.Delete(tmp);
-        File.Move(exe, tmp);
+        string? exe = ExePath;
+        if (exe == null) return false;
         try
         {
-            File.Move(old, exe);
+            using Process self = Process.GetCurrentProcess();
+            foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            {
+                using (p)
+                {
+                    if (p.Id == self.Id) continue;
+                    try
+                    {
+                        if (string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    catch (Exception)
+                    {
+                        return true;   // 확인할 수 없으면 안전하게 다른 창이 있다고 봄
+                    }
+                }
+            }
         }
         catch (Exception)
         {
-            File.Move(tmp, exe);
-            throw;
         }
+        return false;
     }
 
     /// <summary>같은 경로의 exe를 새로 실행 (교체 후 다시 시작)</summary>
@@ -385,7 +469,11 @@ public static class Updater
     /// <summary>시작할 때: 되돌리기 잔여 파일 · 중단된 받기 정리</summary>
     public static void CleanupLeftovers()
     {
-        if (ExePath != null) TryDelete(ExePath + ".rollback");
+        if (ExePath != null)
+        {
+            TryDelete(ExePath + ".rollback");
+            TryDelete(ExeSwap.StagedPath(ExePath) + ".tmp");
+        }
         try
         {
             if (!Directory.Exists(UpdateDir)) return;
@@ -412,6 +500,8 @@ public static class Updater
 
     public static void OpenPage(string url)
     {
+        // 셸로 여는 주소는 이 저장소의 https 페이지만 (매니페스트 값이 바뀌어도 다른 프로그램이 실행되지 않게)
+        if (!url.StartsWith($"https://github.com/{Repo}", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -424,37 +514,8 @@ public static class Updater
 
     // ───────────── 공통 ─────────────
 
-    private static string HashFile(string path)
-    {
-        using FileStream fs = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
-    }
-
-    /// <summary>"v0.7.1" · "0.7.1" → 0.7.1 (3자리로 맞춤)</summary>
-    private static bool TryParseVersion(string? s, out Version v)
-    {
-        v = new Version(0, 0, 0);
-        if (string.IsNullOrWhiteSpace(s)) return false;
-        string t = s.Trim().TrimStart('v', 'V').Split('-')[0];
-        if (!Version.TryParse(t, out Version? parsed)) return false;
-        v = Normalize(parsed);
-        return true;
-    }
-
-    private static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
-
     private static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
-        catch (Exception)
-        {
-            // 사용 중이면 다음에 다시
-        }
-    }
+    private static void TryDelete(string path) => ExeSwap.TryDelete(path);
 }

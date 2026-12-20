@@ -57,6 +57,9 @@ public partial class MainWindow : Window
     private DispatcherTimer? _portTimer;
     private DispatcherTimer? _toastTimer;
     private Window? _logWindow;
+    private bool _closeAfterRun;
+    private bool? _useExternalLoaders;
+    private bool _abortedClose;
 
     // 메뉴에서 바꾸는 설정
     private int _baud;
@@ -77,9 +80,13 @@ public partial class MainWindow : Window
             _steps.Add(new StepItem(s, StageName(s)));
         TaskbarItemInfo = new TaskbarItemInfo();
 
+        // 설정 파일을 손으로 고쳤거나 손상돼도 고급 설정 창과 같은 범위로 (틀린 값이면 기본값)
         _baud = _settings.GetInt("Baud", 115200);
+        if (_baud is not (115200 or 230400 or 460800)) _baud = 115200;
         _romBaud = _settings.GetInt("RomBaud", 19200);
+        if (!RomBaudChoices.Contains(_romBaud)) _romBaud = 19200;
         _oscMHz = _settings.GetDouble("OscMHz", 20);
+        if (!double.IsFinite(_oscMHz) || _oscMHz < 5 || _oscMHz > 35) _oscMHz = 20;
         _eraseAll = _settings.GetBool("EraseAll", true);
         _autoNext = _settings.GetBool("AutoNext", false);
         ApplyTheme(_settings.Get("Theme", "System"));
@@ -495,9 +502,17 @@ public partial class MainWindow : Window
         var save = new Button { Content = "저장", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
         save.SetResourceReference(StyleProperty, "AccentButtonStyle");
         var cancel = new Button { Content = "취소", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), IsCancel = true };
+        bool OscValid(out double v) =>
+            double.TryParse(osc.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v >= 5 && v <= 35;
+        osc.TextChanged += (_, _) =>
+        {
+            bool ok = OscValid(out _);
+            save.IsEnabled = ok;
+            err.Text = ok ? "" : "크리스탈 주파수: 5~35 사이 숫자 입력";
+        };
         save.Click += (_, _) =>
         {
-            if (!double.TryParse(osc.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || v < 5 || v > 35)
+            if (!OscValid(out double v))
             {
                 err.Text = "크리스탈 주파수: 5~35 사이 숫자 입력";
                 osc.Focus();
@@ -587,7 +602,13 @@ public partial class MainWindow : Window
         LoaderSet loaders;
         try
         {
-            loaders = Loaders.Load();
+            // exe 옆 loaders 폴더(외부 로더)는 장치에서 실행되는 코드라 프로그램을 켤 때마다 한 번 확인
+            if (Loaders.ExternalPresent && _useExternalLoaders == null)
+                _useExternalLoaders = ConfirmDialog.Show(this, "외부 로더 사용 확인",
+                    $"· 프로그램 옆 loaders 폴더에 로더 있음 (프로그램에 포함된 것 아님)\n· {Loaders.FolderPath}\n· 시험용이 아니면 포함된 로더 사용",
+                    "외부 로더 사용", "포함된 로더 사용");
+            loaders = Loaders.Load(_useExternalLoaders == true);
+            if (Loaders.IsExternal(loaders)) AddLog(LogLevel.Warn, $"외부 로더 사용: {loaders.Source}");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {
@@ -625,23 +646,27 @@ public partial class MainWindow : Window
                 var session = new UpdateSession(link, loaders, image, opt, progress, Log);
                 _session = session;
                 session.AgvRead += a => Dispatcher.InvokeAsync(() => ShowAgv(a));
+                // 지우기 전(장치는 아직 그대로) 대상 확인: 화면 스레드에서 묻고 답을 기다림
+                session.ConfirmTarget = agv => Dispatcher.Invoke(() => ConfirmTarget(agv, image));
                 return session.Run(ct);
             });
             _settings.Set("LastResult", $"ok|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
-            AddResult(AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud, r.BaudFellBack ? $"fallback from {r.RequestedBaud}" : "", r.Agv, fileTime));
+            string sectors = r.ErasedSectors is { Count: > 0 } es ? $"erased {string.Join("", es)}" : "unchanged";
+            AddResult(AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud,
+                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors, r.Agv, fileTime));
             string fell = r.BaudFellBack
                 ? $"\n· {r.RequestedBaud:N0} bps 실패 → {r.Baud:N0} bps로 진행\n· 이 보드는 설정 › 통신 속도 {r.Baud:N0}로 두면 회당 1~2초 단축"
                 : "";
-            ShowResult(true, $"완료 · {r.Elapsed.TotalSeconds:0.0}초",
-                $"부트 점퍼 제거 후 장치 전원 재투입 → 새 펌웨어로 시작{fell}\n{(r.Agv != null ? r.Agv.Text + " · " : "")}CRC32 0x{r.Crc32:X8} · {r.Baud:N0} bps · 재전송 {r.Retries}회");
+            ShowResult(true, r.Unchanged ? $"이미 같은 펌웨어 · 변경 없음 · {r.Elapsed.TotalSeconds:0.0}초" : $"완료 · {r.Elapsed.TotalSeconds:0.0}초",
+                $"부트 점퍼 제거 후 장치 전원 재투입 → {(r.Unchanged ? "기존" : "새")} 펌웨어로 시작{fell}\n{(r.Agv != null ? r.Agv.Text + " · " : "")}CRC32 0x{r.Crc32:X8} · {r.Baud:N0} bps · 재전송 {r.Retries}회");
             Notify(ok: true);
             chainNext = _autoNext;
         }
         catch (OperationCanceledException)
         {
             bool touched = _session?.FlashTouched == true;
-            AddLog(LogLevel.Warn, "사용자 취소");
-            AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? "flash erased" : "", _session?.Agv, fileTime));
+            AddLog(LogLevel.Warn, _closeAfterRun ? "창 닫기로 중단" : "사용자 취소");
+            AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
             ShowResult(false, touched ? "취소됨 · 장치에 펌웨어 없음" : "취소됨 · 장치는 그대로", touched
                 ? "플래시 삭제 후 중단 · 케이블·부트 점퍼 유지, 장치 전원 재투입 후 다시 시도(F5)"
                 : "장치 변경 없음");
@@ -650,8 +675,9 @@ public partial class MainWindow : Window
                                        or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
         {
             bool touched = _session?.FlashTouched == true;
-            bool waitingTimeout = auto && ex is LinkException && _session?.Stage == UpdateStage.WaitDevice && !touched;
-            AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, ex.Message);
+            // 다음 장치 자동 대기 중 시간 초과 · 변환기 분리: 실패가 아니라 대기 종료
+            bool waitingTimeout = auto && ex is LinkException or IOException && _session?.Stage == UpdateStage.WaitDevice && !touched;
+            AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, ex is LinkException { Detail: string d } ? $"{ex.Message} ({d})" : ex.Message);
             if (waitingTimeout)
             {
                 // 다음 장치 자동 대기 중 시간 초과: 실패가 아니라 대기 종료
@@ -662,7 +688,7 @@ public partial class MainWindow : Window
             {
                 var (what, fix) = Explain(ex, port, opened, touched);
                 AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0,
-                               $"{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
+                               $"{(touched ? AppLog.FlashErased + "; " : "")}{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
                 _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
                 string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
                 ShowResult(false, touched ? $"{stage} 실패 · 장치에 펌웨어 없음" : $"{stage} 실패 · 장치는 그대로", $"{what}\n{fix}");
@@ -672,7 +698,7 @@ public partial class MainWindow : Window
         finally
         {
             _running = false;
-            _cts.Dispose();
+            _cts?.Dispose();
             _cts = null;
             _settings.Save();
             SetIdleControls();
@@ -686,14 +712,39 @@ public partial class MainWindow : Window
             StartButton.Focus();
         }
 
+        if (_closeAfterRun)
+        {
+            // 작업 중 창 닫기: 기록을 남긴 뒤에 닫음
+            _ = Dispatcher.BeginInvoke(Close);
+            return;
+        }
         if (chainNext) await WaitNextDevice();
+    }
+
+    /// <summary>
+    /// 지우기 직전 확인 (작업 스레드가 기다림). 이 펌웨어 파일로 성공했던 AGV TYPE과 다르거나 EEPROM 값을 믿을 수 없으면 물음.
+    /// 기본 버튼 · Esc는 '중단'(장치 변경 없음)
+    /// </summary>
+    private bool ConfirmTarget(AgvIdentity? agv, FirmwareImage image)
+    {
+        if (_cts?.IsCancellationRequested == true) return false;
+        int[] known = AppLog.KnownAgvTypes(Path.GetFileName(image.Path));
+        string? reason = AgvCheck.Reason(agv, known);
+        if (reason == null) return true;
+        AddLog(LogLevel.Warn, $"대상 확인: {reason}");
+        Notify(ok: false);
+        bool go = ConfirmDialog.Show(this, "이 장치에 쓸지 확인",
+            $"· {reason}\n· 아직 장치는 그대로 (중단하면 변경 없음)\n· 파일: {Path.GetFileName(image.Path)}",
+            "이 장치에 쓰기", "중단");
+        AddLog(go ? LogLevel.Warn : LogLevel.Info, go ? "대상 확인: 사용자가 쓰기 선택" : "대상 확인: 중단");
+        return go;
     }
 
     /// <summary>예외를 현장 문구로: 무엇이 왜 · 무엇을 할지. 원문은 기록에만</summary>
     private static (string What, string Fix) Explain(Exception ex, string port, bool opened, bool touched)
     {
         string retry = touched
-            ? "케이블·부트 점퍼 유지, 장치 전원 재투입 후 다시 시도(F5) · ROM 부트는 지워지지 않아 복구 가능"
+            ? "케이블·부트 점퍼 유지, 장치 전원 재투입 후 다시 시도(F5) · 다시 쓰면 복구됨"
             : "장치 전원 재투입 후 다시 시도(F5)";
         return ex switch
         {
@@ -701,6 +752,8 @@ public partial class MainWindow : Window
             IOException or ArgumentException when !opened => ($"{port} 열기 실패", "USB-시리얼 변환기 재연결, 포트 선택 후 다시 시도(F5)"),
             IOException or UnauthorizedAccessException or TimeoutException => ("통신 끊김 (케이블 또는 USB 변환기 분리)", retry),
             LinkException le => (le.Message, le.Fix ?? retry),
+            DeviceException { Command: Cmd.Erase or Cmd.Program } de =>
+                ($"장치가 플래시 {(de.Command == Cmd.Erase ? "지우기" : "쓰기")} 오류 보고 ({Status.Describe(de.StatusCode)})", retry + " · 반복되면 보드 점검"),
             DeviceException de => ($"장치 오류 보고 · {de.Message}", retry),
             _ => (ex.Message, retry),
         };
@@ -718,18 +771,22 @@ public partial class MainWindow : Window
 
     private void RequestCancel()
     {
-        if (_cts == null || _cts.IsCancellationRequested) return;
+        CancellationTokenSource? cts = _cts;
+        if (cts == null || cts.IsCancellationRequested) return;
         if (_session?.FlashTouched == true)
         {
             bool stop = ConfirmDialog.Show(this, "업데이트 중단 확인",
                 "· 플래시 삭제 시작됨\n· 지금 중단 시 장치에 펌웨어 없는 상태로 남음\n" +
+                "· 지우는 중인 섹터는 끝까지 지운 뒤 멈춤 (최대 15초)\n" +
                 "· 케이블·부트 점퍼 유지 후 다시 업데이트하면 복구",
                 "업데이트 중단", "계속 진행");
             if (!stop) return;
         }
-        _cts.Cancel();
+        // 확인 창이 떠 있는 동안 작업이 끝났거나 (자동 대기로) 다음 작업이 시작됐으면 아무것도 하지 않음
+        if (!_running || !ReferenceEquals(_cts, cts) || cts.IsCancellationRequested) return;
+        cts.Cancel();
         StartButton.IsEnabled = false;
-        SetButton("취소하는 중…");
+        SetButton(_session?.Stage == UpdateStage.Erase ? "취소하는 중… (섹터 지우기 끝나면)" : "취소하는 중…");
     }
 
     // ───────────── 진행 표시 ─────────────
@@ -754,6 +811,8 @@ public partial class MainWindow : Window
                    ("통신 속도", $"{p.Baud:N0} bps"));
         if (waiting)
             SetState(IcoPower, "부트 점퍼 꽂고 장치 전원 켜기", p.Message, null);
+        else if (p.Stage == UpdateStage.Erase && _session?.FlashTouched == true)
+            SetState(IcoWarn, "플래시 지우는 중 · 전원 · 케이블 분리 금지", p.Message, "SystemFillColorCautionBrush");
         else
             SetState(IcoSync, StageName(p.Stage), p.Message, null);
     }
@@ -813,7 +872,7 @@ public partial class MainWindow : Window
         if (_image == null || !_imageOk) return "–";
         try
         {
-            double sec = new UpdateSession(new NullLink(), Loaders.Load(), _image, Options()).EstimateSeconds();
+            double sec = new UpdateSession(new NullLink(), Loaders.Load(_useExternalLoaders == true), _image, Options()).EstimateSeconds();
             return $"약 {Math.Ceiling(sec):0}초";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
@@ -861,7 +920,7 @@ public partial class MainWindow : Window
     }
 
     private void UpdateFooter() =>
-        FooterText.Text = _running ? "Esc 취소" : _image == null ? "Ctrl+O 열기 · F6 영역 이동" : "F5 시작 · Esc 취소 · F6 영역 이동";
+        FooterText.Text = _running ? "Esc 취소" : _image == null ? "Ctrl+O 열기 · F6 영역 이동" : "F5 시작 · F6 영역 이동";
 
     private void SetRunningUi()
     {
@@ -900,8 +959,13 @@ public partial class MainWindow : Window
             foreach (StepItem s in _steps) s.FailIfActive();
             Bar.IsIndeterminate = false;
             MetricsPanel.Opacity = 0.5;     // 멈춘 시점의 값: 정상 값처럼 보이지 않게
+            M3Label.Text = "마지막 통신 속도";
             TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Error;
-            SetState(title.StartsWith("취소", StringComparison.Ordinal) ? IcoCancel : IcoError, title, detail, "SystemFillColorCriticalBrush");
+            bool cancelled = title.StartsWith("취소", StringComparison.Ordinal);
+            bool deviceIntact = title.EndsWith("장치는 그대로", StringComparison.Ordinal);
+            // 장치를 건드리지 않은 취소는 주의 색, 펌웨어가 지워진 상태면 위험 색
+            SetState(cancelled ? IcoCancel : IcoError, title, detail,
+                     cancelled && deviceIntact ? "SystemFillColorCautionBrush" : "SystemFillColorCriticalBrush");
         }
     }
 
@@ -988,6 +1052,26 @@ public partial class MainWindow : Window
         while (_results.Count > 400) _results.RemoveAt(0);
         // 끝 따라가기: 사용자가 위로 올려 읽는 중이면 따라가지 않음
         if (scroll && atEnd) LogList.ScrollIntoView(row);
+        LogEmpty.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (scroll && AppLog.HistoryPending > 0)
+            ShowNotice2($"결과 {AppLog.HistoryPending}건 history.csv에 아직 못 씀 · Excel 등에서 열려 있으면 닫기 (다음 기록 때 함께 씀)");
+    }
+
+    /// <summary>
+    /// 오른쪽 영역이 낮으면(1366×768 · 150% 배율 등) 단계 목록을 접고 여백을 줄여, 상태 · 기록 · 시작 버튼이 다 보이게
+    /// </summary>
+    private void OnRightPaneSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool compact = e.NewSize.Height < 420;
+        StepList.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        StatePanel.Margin = compact ? new Thickness(24, 12, 24, 8) : new Thickness(24, 20, 24, 16);
+    }
+
+    /// <summary>상태 막대 알림 (작업 중에도 표시, 상태 영역은 건드리지 않음)</summary>
+    private void ShowNotice2(string text)
+    {
+        AddLog(LogLevel.Warn, text);
+        ShowToast(text);
     }
 
     private static bool IsScrolledToEnd(DependencyObject list)
@@ -1199,20 +1283,27 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        bool abort = false;
         if (_running)
         {
-            bool stop = ConfirmDialog.Show(this, "업데이트 진행 중",
-                "· 지금 닫으면 업데이트 중단\n· 플래시 삭제 후라면 장치에 펌웨어 없는 상태로 남음",
-                "중단하고 닫기", "계속 진행");
-            if (!stop)
+            // 작업을 멈추고 결과(history.csv · 포트 닫기)를 남긴 뒤 닫음: 여기서는 닫기를 미루고, 작업이 끝나면 StartUpdate가 다시 Close
+            e.Cancel = true;
+            if (_closeAfterRun)
             {
-                e.Cancel = true;
+                ShowToast("멈추는 중 · 끝나면 창이 닫힘");
                 return;
             }
+            bool stop = ConfirmDialog.Show(this, "업데이트 진행 중",
+                "· 지금 닫으면 업데이트 중단\n· 플래시 삭제 후라면 장치에 펌웨어 없는 상태로 남음\n· 기록을 남기고 닫힘 (지우는 중이면 그 섹터가 끝난 뒤)",
+                "중단하고 닫기", "계속 진행");
+            if (!stop || !_running) return;
+            _closeAfterRun = true;
+            _abortedClose = true;
             _cts?.Cancel();
-            abort = true;
+            StartButton.IsEnabled = false;
+            SetButton("멈추는 중… 끝나면 닫힘");
+            return;
         }
+        bool abort = _abortedClose;
         SavePlacement();
         _settings.Save();
         _logWindow?.Close();
@@ -1282,7 +1373,7 @@ internal sealed class RelayCommand(Action run) : ICommand
 public sealed record RecentItem(string Path)
 {
     public string Name => System.IO.Path.GetFileName(Path);
-    public string When => File.Exists(Path) ? File.GetLastWriteTime(Path).ToString("MM-dd") : "없음";
+    public string When => File.Exists(Path) ? File.GetLastWriteTime(Path).ToString("MM-dd") : "파일 없음";
 }
 
 /// <summary>검사 결과 한 줄. Kind: Ok · Warn · Error (색은 XAML DataTrigger)</summary>

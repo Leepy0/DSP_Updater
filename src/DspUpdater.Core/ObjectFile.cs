@@ -25,13 +25,21 @@ public static class ObjectFile
 
     public static (IReadOnlyList<LoadSection> Sections, uint Entry, string Kind) Read(byte[] data)
     {
-        if (IsCoff(data)) return ReadCoff(data);
-        if (IsElf(data)) return ReadElf(data);
+        try
+        {
+            if (IsCoff(data)) return ReadCoff(data);
+            if (IsElf(data)) return ReadElf(data);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new InvalidDataException(".out 파일 손상 또는 잘림 · CCS에서 다시 빌드", ex);
+        }
         throw new InvalidDataException("TI 링커 출력(.out) 파일 아님 · CCS 빌드 결과 Debug 또는 Release 폴더의 .out 선택");
     }
 
     private static (IReadOnlyList<LoadSection>, uint, string) ReadCoff(byte[] d)
     {
+        if (d.Length < 22) throw new InvalidDataException(".out 파일 잘림 (파일 머리)");
         ushort nsec = U16(d, 2);
         ushort optSize = U16(d, 16);
         ushort flags = U16(d, 18);
@@ -42,6 +50,7 @@ public static class ObjectFile
         if ((flags & 0x0200) != 0) throw new InvalidDataException("빅 엔디언 COFF 미지원");
         if ((flags & 0x0002) == 0) throw new InvalidDataException("링크 전 오브젝트 파일 · 링커가 만든 .out 선택");
 
+        if (22 + optSize > d.Length) throw new InvalidDataException(".out 파일 잘림 (선택 머리)");
         uint entry = 0;
         if (optSize >= 28) entry = U32(d, 22 + 16);
 
@@ -60,7 +69,7 @@ public static class ObjectFile
             if (sizeWords == 0 || raw == 0) continue;
             if ((sflags & (StypDsect | StypNoload | StypCopy | StypBss)) != 0) continue;
             long bytes = sizeWords * 2L;
-            if (raw + bytes > d.Length) throw new InvalidDataException($".out 파일 잘림 (섹션 {name})");
+            if (raw + bytes > d.Length || bytes > int.MaxValue) throw new InvalidDataException($".out 파일 잘림 (섹션 {name})");
             list.Add(new LoadSection(name, paddr, Words(d, (int)raw, (int)sizeWords)));
         }
         return (list, entry, "COFF");
@@ -71,7 +80,7 @@ public static class ObjectFile
         if (U32(d, h) == 0 && strTab >= 0)
         {
             long off = strTab + U32(d, h + 4);
-            if (off < d.Length)
+            if (off >= 0 && off < d.Length)
             {
                 int end = (int)off;
                 while (end < d.Length && d[end] != 0) end++;
@@ -79,7 +88,7 @@ public static class ObjectFile
             }
         }
         int n = 0;
-        while (n < 8 && d[h + n] != 0) n++;
+        while (n < 8 && h + n < d.Length && d[h + n] != 0) n++;
         return Encoding.ASCII.GetString(d, h, n);
     }
 
@@ -98,7 +107,7 @@ public static class ObjectFile
         for (int i = 0; i < phnum; i++)
         {
             long p = phoff + (long)i * phentsize;
-            if (p + 32 > d.Length) throw new InvalidDataException(".out 파일 잘림 (프로그램 헤더)");
+            if (p + 32 > d.Length || phentsize < 32) throw new InvalidDataException(".out 파일 잘림 (프로그램 헤더)");
             uint type = U32(d, (int)p), off = U32(d, (int)p + 4), paddr = U32(d, (int)p + 12), filesz = U32(d, (int)p + 16);
             if (type != 1 || filesz == 0) continue;     // PT_LOAD, 초기화 데이터만
             if (off + (long)filesz > d.Length) throw new InvalidDataException(".out 파일 잘림 (세그먼트)");

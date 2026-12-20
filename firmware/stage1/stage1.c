@@ -12,11 +12,12 @@
 
 /* PC가 패치하는 설정 블록. 링커로 0xB800에 고정 (docs/protocol.md) */
 #pragma DATA_SECTION(s1cfg, "s1cfg")
-volatile const Uint16 s1cfg[4] = {
+volatile const Uint16 s1cfg[5] = {
     0x5331,     /* 매직 'S1' */
     10,         /* PLLCR.DIV: 20 MHz × 10 / 2 = 100 MHz */
     0,          /* LOSPCP: LSPCLK = SYSCLK / 1 */
     108,        /* BRR: 100 MHz / (8 × 115200) − 1 */
+    100,        /* SYSCLK MHz (PC가 크리스탈 설정으로 계산): 타이머 기준 (1초 보율 복귀 · 50 ms 바이트 제한) */
 };
 
 /* 커널 적재 영역 L0/L1/H0 하단. M0/M1(1단 로더 변수 · 스택)과 1단 로더 자신(0xB800~)은 보호 */
@@ -66,8 +67,8 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
     case CMD_PING:
         resp[0] = ST_OK;
         resp[1] = ROLE_STAGE1;
-        resp[2] = 1;    /* 버전 1.0 */
-        resp[3] = 0;
+        resp[2] = 1;    /* 버전 1.1 */
+        resp[3] = 1;
         return 4;
 
     case CMD_WRITE:
@@ -99,7 +100,7 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
 
 void stage1_main(void)
 {
-    Uint16 div = s1cfg[1], lospcp = s1cfg[2], brr = s1cfg[3];
+    Uint16 div = s1cfg[1], lospcp = s1cfg[2], brr = s1cfg[3], mhz = s1cfg[4];
 
     DINT;
     disable_dog();
@@ -121,6 +122,7 @@ void stage1_main(void)
     sci_set_brr(brr);
     sci_init_fifo();
 
-    /* SYSCLK(Hz)는 PC가 맞춘 값: 크리스탈을 모르므로 타이머 기준으로만 쓰며 100 MHz 가정 */
-    proto_loop(handle, 100000000UL);
+    /* SYSCLK(Hz): PC가 크리스탈 설정으로 계산해 넣은 값. 값이 이상하면 100 MHz로 가정 */
+    if (mhz < 5 || mhz > 150) mhz = 100;
+    proto_loop(handle, (Uint32)mhz * 1000000UL);
 }
