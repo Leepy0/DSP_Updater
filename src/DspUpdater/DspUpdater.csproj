@@ -11,6 +11,7 @@
     <Version>0.3.0</Version>
     <Product>DSP Updater</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
     <!-- Fluent ThemeMode (실험 API 경고) -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
@@ -20,6 +21,10 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="BuildChannel" Value="$(BuildChannel)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
   </ItemGroup>
 
   <!-- 1단 로더 · 플래시 커널 (firmware/bin, CCS 빌드 결과). 있으면 exe에 포함 -->
