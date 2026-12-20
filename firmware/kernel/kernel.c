@@ -1,7 +1,7 @@
 /*
  * DSP Updater 플래시 커널 (RAM 0x8000~0xB7FF, 1단 로더가 적재)
  *
- * PING / BAUD / ERASE / PROG / CRC / RESET (docs/protocol.md).
+ * PING / BAUD / ERASE / PROG / CRC / RESET / EEREAD (docs/protocol.md).
  * TI F280x Flash API (SPRC193, Flash2808 라이브러리)를 RAM에서 실행한다.
  */
 #include "proto.h"
@@ -23,6 +23,67 @@ void (*Flash_CallbackPtr)(void);
 
 static FLASH_ST g_fst;
 static Uint16 g_csm_ok;
+static Uint32 g_khz;
+
+/*
+ * Microwire EEPROM (93C56/66 x16) 읽기 전용. 핀·순서는 AGV DSP 앱(AGV_Backup.c)과 같음
+ * CS=GPIO31(고 활성) SK=GPIO30 DI=GPIO32(DSP→EEPROM) DO=GPIO33(EEPROM→DSP)
+ * READ = 1 10 a7..a0 (11비트, MSB 먼저, SK 상승 에지 래치) → SK 16번, 상승 뒤 DO 샘플
+ * EWEN·WRITE는 보내지 않으므로 EEPROM 내용은 바뀌지 않음
+ */
+#define EE_MAX_WORDS 7
+
+static void ee_delay(void)                  /* 약 2 µs */
+{
+    Uint32 start = timer_now();
+    Uint32 n = g_khz / 500UL;
+    while ((Uint32)(start - timer_now()) < n) { }
+}
+
+static void ee_cs(Uint16 v) { if (v) GpioDataRegs.GPASET.bit.GPIO31 = 1; else GpioDataRegs.GPACLEAR.bit.GPIO31 = 1; }
+static void ee_sk(Uint16 v) { if (v) GpioDataRegs.GPASET.bit.GPIO30 = 1; else GpioDataRegs.GPACLEAR.bit.GPIO30 = 1; }
+static void ee_di(Uint16 v) { if (v) GpioDataRegs.GPBSET.bit.GPIO32 = 1; else GpioDataRegs.GPBCLEAR.bit.GPIO32 = 1; }
+
+static void ee_init(void)
+{
+    EALLOW;
+    GpioCtrlRegs.GPAMUX2.bit.GPIO30 = 0;
+    GpioCtrlRegs.GPAMUX2.bit.GPIO31 = 0;
+    GpioCtrlRegs.GPBMUX1.bit.GPIO32 = 0;
+    GpioCtrlRegs.GPBMUX1.bit.GPIO33 = 0;
+    EDIS;
+    GpioDataRegs.GPACLEAR.bit.GPIO31 = 1;   /* 출력으로 바꾸기 전에 래치를 저로 */
+    GpioDataRegs.GPACLEAR.bit.GPIO30 = 1;
+    GpioDataRegs.GPBCLEAR.bit.GPIO32 = 1;
+    EALLOW;
+    GpioCtrlRegs.GPADIR.bit.GPIO30 = 1;
+    GpioCtrlRegs.GPADIR.bit.GPIO31 = 1;
+    GpioCtrlRegs.GPBDIR.bit.GPIO32 = 1;
+    GpioCtrlRegs.GPBDIR.bit.GPIO33 = 0;
+    EDIS;
+}
+
+static Uint16 ee_read(Uint16 addr)
+{
+    Uint16 i, cmd = 0x600 | (addr & 0xFF), d = 0;
+
+    ee_cs(1); ee_delay(); ee_sk(1); ee_delay(); ee_sk(0); ee_delay();   /* 앞 더미 클록 (앱과 같음) */
+    for (i = 0; i < 11; i++)
+    {
+        ee_di((cmd >> (10 - i)) & 1);
+        ee_sk(0); ee_delay(); ee_sk(1); ee_delay();
+    }
+    ee_di(0); ee_sk(0); ee_delay();
+    for (i = 0; i < 16; i++)
+    {
+        ee_sk(1); ee_delay();
+        d = (d << 1) | GpioDataRegs.GPBDAT.bit.GPIO33;
+        ee_sk(0); ee_delay();
+    }
+    ee_sk(1); ee_delay(); ee_sk(0); ee_delay();
+    ee_cs(0); ee_delay(); ee_sk(1); ee_delay(); ee_sk(0); ee_delay();
+    return d;
+}
 
 static void disable_dog(void)
 {
@@ -110,6 +171,21 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
         resp[4] = (crc >> 24) & 0xFF;
         return 5;
 
+    case CMD_EEREAD:
+        if (f->len < 4) { resp[0] = ST_BAD_LEN; return 1; }
+        addr = f->w[0];
+        n = f->w[1];
+        if (n == 0 || n > EE_MAX_WORDS || addr + n > 256) { resp[0] = ST_BAD_ADDR; return 1; }
+        ee_init();
+        resp[0] = ST_OK;
+        for (i = 0; i < n; i++)
+        {
+            st = ee_read((Uint16)addr + i);
+            resp[1 + 2 * i] = st & 0xFF;
+            resp[2 + 2 * i] = st >> 8;
+        }
+        return 1 + 2 * n;
+
     case CMD_RESET:
         *after = AFTER_RESET;
         resp[0] = ST_OK;
@@ -128,6 +204,7 @@ void main(void)
     DINT;
     disable_dog();
     if (kcfg[0] == 0x4B31) khz = (Uint32)kcfg[1] | ((Uint32)kcfg[2] << 16);
+    g_khz = khz;
 
     /* Flash API 스케일 계수 = 1048576 × 200 / CPU_RATE(ns) = 1048576 × MHz / 5 */
     Flash_CPUScaleFactor = (Uint32)(((unsigned long long)1048576UL * khz) / 5000UL);

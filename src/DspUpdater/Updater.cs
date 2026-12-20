@@ -166,7 +166,7 @@ public static class Updater
         using HttpResponseMessage res = await Http.SendAsync(req, ct);
         if (res.StatusCode == HttpStatusCode.NotFound) return null;
         if (res.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            throw new UpdateException("GitHub 확인 횟수 제한에 걸렸습니다 (같은 인터넷 주소에서 시간당 60회).", "1시간쯤 뒤에 다시 확인하세요.");
+            throw new UpdateException("GitHub 확인 횟수 제한 초과 (같은 인터넷 주소에서 시간당 60회)", "약 1시간 뒤 다시 확인");
         res.EnsureSuccessStatusCode();
 
         using JsonDocument doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
@@ -217,7 +217,7 @@ public static class Updater
 
     private static async Task<string> ExpectedShaAsync(ReleaseInfo r, CancellationToken ct) =>
         (r.Sha256 ?? await FetchShaAsync(r.Sha256Url, ct)
-            ?? throw new UpdateException("릴리스에 검증용 SHA-256 정보가 없습니다.", "릴리스 페이지에서 직접 받으세요.")).ToLowerInvariant();
+            ?? throw new UpdateException("릴리스에 검증용 SHA-256 정보 없음", "릴리스 페이지에서 직접 받기")).ToLowerInvariant();
 
     /// <summary>임시 파일(.partial)로 받고 SHA-256이 맞을 때만 target으로 옮김</summary>
     private static async Task DownloadFileAsync(ReleaseInfo r, string target, string expected, IProgress<double> progress, CancellationToken ct)
@@ -258,7 +258,7 @@ public static class Updater
         if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
         {
             TryDelete(part);
-            throw new UpdateException("받은 파일이 손상됐습니다 (SHA-256 불일치).", "네트워크 상태를 확인하고 다시 받으세요.");
+            throw new UpdateException("받은 파일 손상 (SHA-256 불일치)", "네트워크 상태 확인 후 다시 받기");
         }
         File.Move(part, target, overwrite: true);
     }
@@ -314,20 +314,20 @@ public static class Updater
 
     /// <summary>받아 둔 exe로 교체 (현재 exe → .old). 실패하면 현재 exe를 그대로 두고 예외</summary>
     public static void Apply(PendingUpdate p) =>
-        Apply(p, ExePath ?? throw new UpdateException("실행 파일 경로를 알 수 없습니다.", "릴리스 페이지에서 직접 받으세요."));
+        Apply(p, ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 직접 받기"));
 
     internal static void Apply(PendingUpdate p, string exe)
     {
         string old = exe + ".old";
         if (!File.Exists(p.Path) || !HashFile(p.Path).Equals(p.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new UpdateException("받아 둔 업데이트 파일이 없거나 손상됐습니다.", "정보(ⓘ) 창에서 다시 받으세요.") { DropPending = true };
+            throw new UpdateException("받아 둔 업데이트 파일 없음 또는 손상", "정보(ⓘ) 창에서 다시 받기") { DropPending = true };
         try
         {
             if (File.Exists(old)) File.Delete(old);
         }
         catch (Exception ex)
         {
-            throw new UpdateException("이전 버전 파일(.old)을 지울 수 없습니다.", "이전 버전으로 실행 중인 창이 있으면 모두 닫은 뒤 다시 시도하세요.", ex);
+            throw new UpdateException("이전 버전 파일(.old) 삭제 불가", "이전 버전으로 실행 중인 창 모두 닫은 뒤 다시 시도", ex);
         }
         File.Move(exe, old);
         try
@@ -356,7 +356,7 @@ public static class Updater
 
     /// <summary>.old로 되돌림: 현재 exe → .rollback (다음 실행 때 삭제), .old → exe</summary>
     public static void Rollback() =>
-        Rollback(ExePath ?? throw new UpdateException("실행 파일 경로를 알 수 없습니다.", "릴리스 페이지에서 이전 버전을 직접 받으세요."));
+        Rollback(ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 이전 버전 직접 받기"));
 
     internal static void Rollback(string exe)
     {

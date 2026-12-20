@@ -175,6 +175,61 @@ public class SessionTests
         AssertFlashMatches(dev, img);
     }
 
+    private static ushort[] Eeprom(short type, short id, bool goodSum = true)
+    {
+        var e = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
+        for (int i = 1; i < 46; i++) e[i] = (ushort)(i * 3);
+        e[25] = (ushort)id;
+        e[26] = (ushort)type;
+        short sum = 0;
+        unchecked { for (int i = 1; i < 46; i++) sum += (short)e[i]; }
+        e[0] = (ushort)(goodSum ? sum : sum + 1);
+        return e;
+    }
+
+    [Fact]
+    public void ReadsAgvTypeAndIdFromEeprom()
+    {
+        var (dev, s, img) = Make(new UpdateOptions());
+        dev.Eeprom = Eeprom(181, 3);
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.NotNull(r.Agv);
+        Assert.Equal(181, r.Agv!.Type);
+        Assert.Equal(3, r.Agv.Id);
+        Assert.True(r.Agv.ChecksumOk);
+        Assert.Equal("AGV TYPE 181 · ID 3", r.Agv.Text);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void AgvChecksumMismatch_StillUpdates()
+    {
+        var (dev, s, img) = Make(new UpdateOptions());
+        dev.Eeprom = Eeprom(83, 12, goodSum: false);
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.False(r.Agv!.ChecksumOk);
+        Assert.Contains("체크섬 불일치", r.Agv.Text);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void OldKernelWithoutEeRead_StillUpdates()
+    {
+        var (dev, s, img) = Make(new UpdateOptions());
+        dev.Eeprom = null;
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.Null(r.Agv);
+        AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void BlankEeprom_IsReported()
+    {
+        var a = AgvIdentity.Parse(Enumerable.Repeat((ushort)0xFFFF, 46).ToArray());
+        Assert.True(a.Blank);
+        Assert.False(a.ChecksumOk);
+    }
+
     [Fact]
     public void FallsBackWhenTransceiverTooSlow()
     {

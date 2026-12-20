@@ -21,8 +21,8 @@ public static class Loaders
         if (es1 != null && ek != null) return LoaderSet.FromBytes(es1, ek, "프로그램에 포함");
 
         throw new FileNotFoundException(
-            "1단 로더와 플래시 커널이 없습니다. firmware 폴더를 CCS로 빌드해 stage1.bin, kernel.bin을 " +
-            $"{FolderPath} 에 두거나 firmware/bin에 커밋해 다시 배포하세요.");
+            "1단 로더·플래시 커널 없음 · stage1.bin, kernel.bin을 " +
+            $"{FolderPath} 에 두거나 firmware/bin에 커밋 후 재배포");
     }
 
     private static byte[]? Resource(string name)

@@ -27,7 +27,7 @@ public static class ObjectFile
     {
         if (IsCoff(data)) return ReadCoff(data);
         if (IsElf(data)) return ReadElf(data);
-        throw new InvalidDataException("TI 링커 출력(.out) 파일이 아닙니다. CCS 빌드 결과의 Debug 또는 Release 폴더에 있는 .out을 고르세요.");
+        throw new InvalidDataException("TI 링커 출력(.out) 파일 아님 · CCS 빌드 결과 Debug 또는 Release 폴더의 .out 선택");
     }
 
     private static (IReadOnlyList<LoadSection>, uint, string) ReadCoff(byte[] d)
@@ -38,9 +38,9 @@ public static class ObjectFile
         ushort target = U16(d, 20);
         uint symPtr = U32(d, 8), nsym = U32(d, 12);
         if (target != CoffTargetC2800)
-            throw new InvalidDataException($"C28x용 .out이 아닙니다 (대상 ID 0x{target:X4}). F2808 프로젝트의 빌드 결과인지 확인하세요.");
-        if ((flags & 0x0200) != 0) throw new InvalidDataException("빅 엔디언 COFF는 지원하지 않습니다.");
-        if ((flags & 0x0002) == 0) throw new InvalidDataException("링크가 끝나지 않은 오브젝트 파일입니다. 링커가 만든 .out을 고르세요.");
+            throw new InvalidDataException($"C28x용 .out 아님 (대상 ID 0x{target:X4}") · F2808 프로젝트 빌드 결과인지 확인");
+        if ((flags & 0x0200) != 0) throw new InvalidDataException("빅 엔디언 COFF 미지원");
+        if ((flags & 0x0002) == 0) throw new InvalidDataException("링크 전 오브젝트 파일 · 링커가 만든 .out 선택");
 
         uint entry = 0;
         if (optSize >= 28) entry = U32(d, 22 + 16);
@@ -51,7 +51,7 @@ public static class ObjectFile
         for (int i = 0; i < nsec; i++)
         {
             int h = hdr + i * 48;
-            if (h + 48 > d.Length) throw new InvalidDataException(".out 파일이 잘렸습니다 (섹션 헤더).");
+            if (h + 48 > d.Length) throw new InvalidDataException(".out 파일 잘림 (섹션 헤더)");
             string name = CoffName(d, h, strTab);
             uint paddr = U32(d, h + 8);
             uint sizeWords = U32(d, h + 16);
@@ -60,7 +60,7 @@ public static class ObjectFile
             if (sizeWords == 0 || raw == 0) continue;
             if ((sflags & (StypDsect | StypNoload | StypCopy | StypBss)) != 0) continue;
             long bytes = sizeWords * 2L;
-            if (raw + bytes > d.Length) throw new InvalidDataException($".out 파일이 잘렸습니다 (섹션 {name}).");
+            if (raw + bytes > d.Length) throw new InvalidDataException($".out 파일 잘림 (섹션 {name})");
             list.Add(new LoadSection(name, paddr, Words(d, (int)raw, (int)sizeWords)));
         }
         return (list, entry, "COFF");
@@ -85,12 +85,12 @@ public static class ObjectFile
 
     private static (IReadOnlyList<LoadSection>, uint, string) ReadElf(byte[] d)
     {
-        if (d[4] != 1) throw new InvalidDataException("64비트 ELF는 지원하지 않습니다.");
-        if (d[5] != 1) throw new InvalidDataException("빅 엔디언 ELF는 지원하지 않습니다.");
+        if (d[4] != 1) throw new InvalidDataException("64비트 ELF 미지원");
+        if (d[5] != 1) throw new InvalidDataException("빅 엔디언 ELF 미지원");
         ushort machine = U16(d, 18);
         if (machine != ElfMachineC2000)
-            throw new InvalidDataException($"C28x용 .out이 아닙니다 (ELF machine {machine}). F2808 프로젝트의 빌드 결과인지 확인하세요.");
-        if (U16(d, 16) != 2) throw new InvalidDataException("실행 파일(ET_EXEC)이 아닙니다. 링커가 만든 .out을 고르세요.");
+            throw new InvalidDataException($"C28x용 .out 아님 (ELF machine {machine}") · F2808 프로젝트 빌드 결과인지 확인");
+        if (U16(d, 16) != 2) throw new InvalidDataException("실행 파일(ET_EXEC) 아님 · 링커가 만든 .out 선택");
         uint entry = U32(d, 24);
         uint phoff = U32(d, 28);
         ushort phentsize = U16(d, 42), phnum = U16(d, 44);
@@ -98,10 +98,10 @@ public static class ObjectFile
         for (int i = 0; i < phnum; i++)
         {
             long p = phoff + (long)i * phentsize;
-            if (p + 32 > d.Length) throw new InvalidDataException(".out 파일이 잘렸습니다 (프로그램 헤더).");
+            if (p + 32 > d.Length) throw new InvalidDataException(".out 파일 잘림 (프로그램 헤더)");
             uint type = U32(d, (int)p), off = U32(d, (int)p + 4), paddr = U32(d, (int)p + 12), filesz = U32(d, (int)p + 16);
             if (type != 1 || filesz == 0) continue;     // PT_LOAD, 초기화 데이터만
-            if (off + (long)filesz > d.Length) throw new InvalidDataException(".out 파일이 잘렸습니다 (세그먼트).");
+            if (off + (long)filesz > d.Length) throw new InvalidDataException(".out 파일 잘림 (세그먼트)");
             list.Add(new LoadSection($"seg{i}", paddr, Words(d, (int)off, (int)(filesz / 2))));
         }
         return (list, entry, "ELF");

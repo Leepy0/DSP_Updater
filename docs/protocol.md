@@ -42,6 +42,7 @@ TMS320F2808을 RS232(SCI-A)로 갱신하는 3단계 절차와 프레임 형식�
 | 0x11 | PROG | addr u32, 워드들 | Flash API 상태 u16 | - | O |
 | 0x12 | CRC | addr u32, 워드 수 u32 | CRC32 u32 | - | O |
 | 0x13 | RESET | 없음 | 없음 (응답 후 워치독 리셋) | - | O |
+| 0x14 | EEREAD | 시작 주소 u16, 워드 수 u16 (1~7) | EEPROM 워드들 u16 | - | O |
 
 status: 0 OK, 1 길이 오류, 2 명령 오류, 3 주소 오류, 4 플래시 오류(상태 코드 포함), 5 비교 오류.
 
@@ -69,3 +70,18 @@ CRC32는 IEEE(반사형, 0xEDB88320, 초기값·최종 XOR 0xFFFFFFFF)이며, �
 | 플래시 | 0x3E8000~0x3F7FFF | 섹터 D, C, B, A (각 0x4000워드) |
 | 진입점 | 0x3F7FF6~0x3F7FF7 | 마지막에 기록 |
 | CSM 암호 | 0x3F7FF8~0x3F7FFF | 0xFFFF가 아니면 PC가 거부 (영구 잠금 방지) |
+
+## EEPROM의 AGV TYPE·ID (EEREAD)
+
+- 목적: 업데이트 로그·history.csv에 장치의 AGV TYPE·ID 기록
+- 시점: 커널 시작 직후, 플래시 지우기 전 (주소 0~45, 7워드씩 7회)
+- 칩: Microwire 93C56/66 x16 (AGV DSP 앱 AGV_Backup.c와 같은 핀·순서)
+  - CS=GPIO31 (고 활성), SK=GPIO30, DI=GPIO32 (DSP→EEPROM), DO=GPIO33 (EEPROM→DSP)
+  - READ = `1 10 a7..a0` (11비트, MSB 먼저) → SK 16번, 상승 뒤 DO 샘플, 반주기 약 2 µs
+  - EWEN·WRITE는 보내지 않음 → EEPROM 내용 변경 없음
+- 주소 배치 (DSP 앱 파라미터)
+  - 0: 체크섬 = (int16) Σ 주소 1~45
+  - 25: AGV_ID (0~99)
+  - 26: AGV_TYPE (0~999)
+- 판정: 전부 0xFFFF = 빈 EEPROM, 체크섬 불일치·범위 밖 값 = 주의 표시, 업데이트는 계속
+- 옛 커널(EEREAD 없음): 상태 2(지원하지 않는 명령) → "AGV TYPE·ID 미확인" 경고 후 계속

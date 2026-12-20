@@ -70,7 +70,7 @@ public sealed class FirmwareImage
         }
         if (data.Length > 0 && data.SkipWhile(b => b is (byte)' ' or (byte)'\r' or (byte)'\n').FirstOrDefault() == (byte)':')
             return ReadIntelHex(data, path);
-        throw new InvalidDataException("지원하지 않는 파일 형식입니다. hex2000으로 만든 부트 테이블(-boot -sci8 -b 또는 -a) 또는 Intel HEX(-i)를 선택하세요.");
+        throw new InvalidDataException("지원하지 않는 파일 형식 · hex2000 부트 테이블(-boot -sci8 -b 또는 -a) 또는 Intel HEX(-i) 사용");
     }
 
     /// <summary>
@@ -97,7 +97,7 @@ public sealed class FirmwareImage
             for (int i = 0; i < sec.Words.Length; i++) words[start + (uint)i] = sec.Words[i];
         }
         if (words.Count == 0)
-            throw new InvalidDataException(".out에 플래시(0x3E8000~0x3F7FFF)에 쓸 섹션이 없습니다. RAM 빌드가 아니라 플래시 빌드 구성으로 만든 .out인지 확인하세요.");
+            throw new InvalidDataException(".out에 플래시(0x3E8000~0x3F7FFF) 기록 섹션 없음 · RAM 빌드가 아닌 플래시 빌드 구성의 .out인지 확인");
         return new FirmwareImage(words, elf ? ImageFormat.ElfOut : ImageFormat.CoffOut, path, false, skipped);
     }
 
@@ -116,15 +116,15 @@ public sealed class FirmwareImage
             string line = raw.Trim();
             if (line.Length == 0) continue;
             if (line[0] != ':' || line.Length < 11 || (line.Length - 1) % 2 != 0)
-                throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 형식이 잘못됐습니다.");
+                throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 형식 오류");
             var rec = new byte[(line.Length - 1) / 2];
             for (int i = 0; i < rec.Length; i++)
                 rec[i] = byte.Parse(line.AsSpan(1 + 2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             int count = rec[0];
-            if (rec.Length != count + 5) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 길이가 맞지 않습니다.");
+            if (rec.Length != count + 5) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 길이 불일치");
             byte sum = 0;
             foreach (byte b in rec) sum += b;
-            if (sum != 0) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 체크섬이 틀립니다.");
+            if (sum != 0) throw new InvalidDataException($"Intel HEX {lineNo}번째 줄 체크섬 오류");
             uint offset = (uint)((rec[1] << 8) | rec[2]);
             switch (rec[3])
             {
@@ -143,7 +143,7 @@ public sealed class FirmwareImage
             }
         }
         done:
-        if (bytes.Count == 0) throw new InvalidDataException("Intel HEX에 데이터가 없습니다.");
+        if (bytes.Count == 0) throw new InvalidDataException("Intel HEX에 데이터 없음");
 
         // hex2000 -romwidth 16: 레코드 주소가 워드 단위이고 한 워드에 2바이트. 바이트 단위 파일(0x7D0000 이상)은 주소/2
         bool byteAddressed = bytes.Keys.First() >= 2 * F2808.FlashStart;
@@ -179,7 +179,7 @@ public sealed class FirmwareImage
             switch (rec[3])
             {
                 case 0x00:
-                    if (count % 2 != 0) throw new InvalidDataException("Intel HEX 레코드 바이트 수가 홀수입니다 (-romwidth 16으로 만드세요).");
+                    if (count % 2 != 0) throw new InvalidDataException("Intel HEX 레코드 바이트 수 홀수 (-romwidth 16으로 생성 필요)");
                     uint start = upper + offset;
                     for (int i = 0; i < count; i += 2)
                     {
@@ -207,22 +207,22 @@ public sealed class FirmwareImage
         uint[] outside = _words.Keys.Where(a => !F2808.InFlash(a)).Take(3).ToArray();
         if (outside.Length > 0)
             issues.Add(new ImageIssue(true,
-                $"플래시 밖 주소가 있습니다 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}). 링커 cmd에서 RAM·OTP 섹션이 출력에 들어가지 않게 하세요."));
+                $"플래시 밖 주소 포함 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}) · 링커 cmd에서 RAM·OTP 섹션 출력 제외 필요"));
         if (WordAt(F2808.EntryPoint) is null || WordAt(F2808.EntryPoint + 1) is null)
-            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart)이 이미지에 없습니다. 이대로 쓰면 장치가 시작하지 않습니다."));
+            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없음 · 이대로 기록 시 장치 시작 불가"));
         for (uint a = F2808.CsmPwlStart; a <= F2808.CsmPwlEnd; a++)
         {
             ushort? v = WordAt(a);
             if (v is null or 0xFFFF) continue;
             issues.Add(new ImageIssue(true,
-                v == 0 ? "CSM 암호 영역(0x3F7FF8~)에 0x0000이 있습니다. 쓰면 장치가 영구 잠깁니다."
-                       : "CSM 암호 영역(0x3F7FF8~)이 0xFFFF가 아닙니다. 이 장비는 CSM을 쓰지 않으므로 거부합니다."));
+                v == 0 ? "CSM 암호 영역(0x3F7FF8~)에 0x0000 포함 · 기록 시 장치 영구 잠김"
+                       : "CSM 암호 영역(0x3F7FF8~) 0xFFFF 아님 · CSM 미사용 장비라 거부"));
             break;
         }
         if (Skipped.Count > 0)
-            issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개는 쓰지 않습니다: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
+            issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개 기록 제외: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
         if (!issues.Any(i => i.IsError) && UsedSectors.Count < 4)
-            issues.Add(new ImageIssue(false, $"이미지가 섹터 {UsedSectorText}만 씁니다. 나머지 섹터도 지웁니다(설정에서 변경)."));
+            issues.Add(new ImageIssue(false, $"이미지 사용 섹터 {UsedSectorText} · 나머지 섹터도 삭제 (설정에서 변경)"));
         return issues;
     }
 

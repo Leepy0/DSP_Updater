@@ -92,7 +92,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock x:Name="FileName" Text="파일을 선택하세요" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="FileName" Text="파일 선택" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="FilePath" Style="{StaticResource Caption}" Margin="0,4,0,0" />
                             </StackPanel>
                             <Button x:Name="OpenButton" Grid.Column="1" Content="열기…" MinHeight="40" Padding="16,8" Margin="8,0,0,0" VerticalAlignment="Top"
@@ -162,7 +162,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock x:Name="RecentEmpty" Text="아직 없습니다." Style="{StaticResource Caption}" />
+                        <TextBlock x:Name="RecentEmpty" Text="최근 파일 없음" Style="{StaticResource Caption}" />
                     </StackPanel>
 
                     <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
@@ -175,7 +175,7 @@
                             </Grid.ColumnDefinitions>
                             <ComboBox x:Name="PortBox" MinHeight="40" SelectionChanged="OnPortChanged" DisplayMemberPath="Display" />
                             <Button Grid.Column="1" Width="40" MinHeight="40" Margin="8,0,0,0" Click="OnRefreshPorts"
-                                    ToolTip="포트 다시 찾기 (USB를 꽂거나 빼면 자동으로 찾습니다)">
+                                    ToolTip="포트 다시 찾기 (USB 꽂거나 빼면 자동 갱신)">
                                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
                             </Button>
                         </Grid>
@@ -212,6 +212,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock x:Name="M1Label" Text="예상 시간" Style="{StaticResource Caption}" />
@@ -224,6 +225,10 @@
                         <StackPanel Grid.Column="2">
                             <TextBlock x:Name="M3Label" Text="통신 속도" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M3" Style="{StaticResource Subtitle}" Text="–" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3" ToolTip="장치 EEPROM의 AGV TYPE·ID (업데이트 중 읽기, 로그·기록에 저장)">
+                            <TextBlock Text="AGV (EEPROM)" Style="{StaticResource Caption}" />
+                            <TextBlock x:Name="AgvText" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </Grid>
                     <ItemsControl x:Name="StepList" Margin="0,16,0,0" Focusable="False">

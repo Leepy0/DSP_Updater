@@ -198,7 +198,7 @@ static void watchdog_reset(void)
 
 void proto_loop(Handler h, Uint32 sysclk_hz)
 {
-    Uint16 resp[8], out[24], out_len = 0;
+    Uint16 resp[16], out[32], out_len = 0;
     Uint16 n, after, last_seq = 0xFFFF, probation = 0, old_brr = 0;
     Uint32 prob_start = 0;
     Uint32 byte_timeout = sysclk_hz / 20;       /* 50 ms */

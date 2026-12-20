@@ -40,7 +40,7 @@ public sealed class BootTable
         w.Add((ushort)Entry);
         foreach (Block b in Blocks)
         {
-            if (b.Words.Length > 0xFFFF) throw new InvalidOperationException("블록이 65535워드를 넘습니다.");
+            if (b.Words.Length > 0xFFFF) throw new InvalidOperationException("블록 65535워드 초과");
             w.Add((ushort)b.Words.Length);
             w.Add((ushort)(b.Address >> 16));
             w.Add((ushort)b.Address);
@@ -72,13 +72,13 @@ public sealed class BootTable
         int n = stream.Length / 2;
         ushort Next(ReadOnlySpan<byte> s)
         {
-            if (pos >= n) throw new InvalidDataException("부트 테이블이 중간에 끝났습니다 (크기 0 블록 없음).");
+            if (pos >= n) throw new InvalidDataException("부트 테이블 중간 종료 (크기 0 블록 없음)");
             ushort v = (ushort)(s[2 * pos] | (s[2 * pos + 1] << 8));
             pos++;
             return v;
         }
 
-        if (Next(stream) != Key) throw new InvalidDataException("부트 테이블 키(0x08AA)가 아닙니다.");
+        if (Next(stream) != Key) throw new InvalidDataException("부트 테이블 키(0x08AA) 아님");
         var reserved = new ushort[8];
         for (int i = 0; i < 8; i++) reserved[i] = Next(stream);
         uint entry = ((uint)Next(stream) << 16) | Next(stream);

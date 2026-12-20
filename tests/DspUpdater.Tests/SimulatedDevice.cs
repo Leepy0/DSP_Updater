@@ -46,6 +46,9 @@ internal sealed class SimulatedDevice : ISerialLink
     /// <summary>응답을 n번에 한 번 버림 (재전송 시험)</summary>
     public int DropEveryNthResponse { get; set; }
 
+    /// <summary>Microwire EEPROM 내용 (null = 커널이 EEREAD 미지원인 옛 커널 흉내)</summary>
+    public ushort[]? Eeprom { get; set; } = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
+
     public int EraseCount { get; private set; }
     public int ProgramCount { get; private set; }
     private int _responses;
@@ -256,6 +259,14 @@ internal sealed class SimulatedDevice : ISerialLink
                 uint crc = Crc.Crc32Words(Flash.AsSpan((int)(addr - F2808.FlashStart), (int)count));
                 r.Add(Status.Ok);
                 Frame.PutU32(r, crc);
+                break;
+            }
+            case Cmd.EeRead when kernel && Eeprom != null:
+            {
+                int addr = Frame.U16(p, 0), n = Frame.U16(p, 2);
+                if (n == 0 || n > 7 || addr + n > 256) { r.Add(Status.BadAddress); break; }
+                r.Add(Status.Ok);
+                for (int i = 0; i < n; i++) Frame.PutU16(r, Eeprom[addr + i]);
                 break;
             }
             default:

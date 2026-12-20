@@ -40,9 +40,9 @@ public partial class MainWindow
     {
         Updater.CleanupLeftovers();
         if (_settings.Values.Remove("UpdatedFrom", out string? from))
-            AddLog(LogLevel.Info, $"프로그램을 {Updater.VersionText} 버전으로 업데이트했습니다 (이전 {from}).");
+            AddLog(LogLevel.Info, $"프로그램 {Updater.VersionText} 버전으로 업데이트 완료 (이전 {from})");
         else if (_settings.Values.Remove("RolledBackFrom", out string? rolled))
-            AddLog(LogLevel.Info, $"{Updater.VersionText} 버전으로 되돌렸습니다. {rolled} 버전은 자동으로 다시 받지 않습니다.");
+            AddLog(LogLevel.Info, $"{Updater.VersionText} 버전으로 되돌림 · {rolled} 버전은 자동으로 다시 받지 않음");
 
         _updPending = Updater.LoadPending(_settings.Values);
         if (_updPending != null) _updState = UpdState.Ready;
@@ -99,7 +99,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _updError = ex is UpdateException ue ? $"{ue.Message} {ue.Fix}" :
-                ex is OperationCanceledException ? "응답이 없습니다 (15초). 네트워크 · 프록시를 확인하세요." : ex.Message;
+                ex is OperationCanceledException ? "응답 없음 (15초) · 네트워크 · 프록시 확인" : ex.Message;
         }
         finally
         {
@@ -139,7 +139,7 @@ public partial class MainWindow
         if (_updState == UpdState.Downloading) return;
         if (!Updater.CanWriteExeDir())
         {
-            MessageBox.Show(this, $"프로그램 폴더({Path.GetDirectoryName(Updater.ExePath)})에 쓸 수 없어 자동으로 바꿀 수 없습니다. '파일로 저장'으로 받아 직접 바꿔 주세요.",
+            MessageBox.Show(this, $"프로그램 폴더({Path.GetDirectoryName(Updater.ExePath)}) 쓰기 불가 → 자동 교체 불가\n'파일로 저장'으로 받아 직접 교체",
                 "프로그램 업데이트", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -159,7 +159,7 @@ public partial class MainWindow
             Updater.SavePending(_settings.Values, _updPending);
             _settings.Save();
             _updState = UpdState.Ready;
-            AddLog(LogLevel.Info, $"프로그램 {r.Version.ToString(3)} 버전을 받았습니다. 닫을 때 바뀝니다.");
+            AddLog(LogLevel.Info, $"프로그램 {r.Version.ToString(3)} 버전 받음 · 닫을 때 교체");
         }
         catch (OperationCanceledException)
         {
@@ -249,7 +249,7 @@ public partial class MainWindow
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException)
             {
-                loaderText = $"업데이트용 로더 없음 · {Loaders.FolderPath} 에 stage1.bin, kernel.bin을 두세요.";
+                loaderText = $"업데이트용 로더 없음 · {Loaders.FolderPath} 에 stage1.bin, kernel.bin 필요";
             }
             root.Children.Add(Caption(loaderText, 0, 16));
 
@@ -303,11 +303,11 @@ public partial class MainWindow
 
             if (Updater.OldVersionText is string old && Updater.CanSelfUpdate)
             {
-                root.Children.Add(Caption($"이전 버전 {old}이 보관되어 있습니다.", 0, 4));
+                root.Children.Add(Caption($"이전 버전 {old} 보관 중", 0, 4));
                 root.Children.Add(Btn($"{old} 버전으로 되돌리기", () =>
                 {
-                    if (!ConfirmDialog.Show(w, "이전 버전으로 되돌릴까요?",
-                            $"지금 버전({Updater.VersionText})을 지우고 {old} 버전으로 다시 시작합니다.", $"{old}로 되돌리기", "취소"))
+                    if (!ConfirmDialog.Show(w, "이전 버전으로 되돌리기",
+                            $"현재 버전({Updater.VersionText}) 삭제 후 {old} 버전으로 재시작", $"{old}로 되돌리기", "취소"))
                         return;
                     try
                     {
@@ -349,12 +349,12 @@ public partial class MainWindow
     private string AboutStatusText() =>
         _updChecking ? "확인 중…"
         : _updState == UpdState.Downloading ? $"받는 중 {_updProgress:0}%"
-        : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전을 받아 두었습니다. 프로그램을 닫을 때 바뀝니다."
-        : _updState == UpdState.Available && _updRelease != null ? $"새 버전 {_updRelease.Version.ToString(3)}이 있습니다."
+        : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전 받아 둠 · 프로그램 닫을 때 교체"
+        : _updState == UpdState.Available && _updRelease != null ? $"새 버전 {_updRelease.Version.ToString(3)} 있음"
         : _updError != null ? $"확인 실패: {_updError}"
-        : _updCheckedAt != null ? $"최신 버전입니다 ({_updCheckedAt:HH:mm} 확인)."
-        : !Updater.CanSelfUpdate ? "로컬 빌드는 자동 업데이트를 하지 않습니다."
-        : "아직 확인하지 않았습니다.";
+        : _updCheckedAt != null ? $"최신 버전 ({_updCheckedAt:HH:mm} 확인)"
+        : !Updater.CanSelfUpdate ? "로컬 빌드는 자동 업데이트 안 함"
+        : "아직 확인 안 함";
 
     private static TextBlock Caption(string text, double top, double bottom)
     {

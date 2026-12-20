@@ -31,7 +31,7 @@ public sealed class DeviceClient(ISerialLink link)
             }
             Retries++;
         }
-        throw new LinkException($"장치 응답이 없습니다 (명령 0x{cmd:X2}, {Link.BaudRate} bps).");
+        throw new LinkException($"장치 응답 없음 (명령 0x{cmd:X2}, {Link.BaudRate} bps)");
     }
 
     /// <summary>누적 재전송 횟수 (통신 품질 표시용)</summary>
@@ -83,15 +83,34 @@ public sealed class DeviceClient(ISerialLink link)
         Frame.PutU32(p, addr);
         Frame.PutU32(p, count);
         byte[] r = Transact(Cmd.Crc, p.ToArray(), timeoutMs, 3, ct);
-        if (r.Length < 4) throw new LinkException("CRC 응답 길이가 짧습니다.");
+        if (r.Length < 4) throw new LinkException("CRC 응답 길이 부족");
         return Frame.U32(r, 0);
     }
+
+    /// <summary>커널: Microwire EEPROM 읽기 (한 번에 최대 7워드, 읽기 전용)</summary>
+    public ushort[] EeRead(ushort addr, int count, CancellationToken ct)
+    {
+        var result = new ushort[count];
+        for (int done = 0; done < count; done += EeMaxWords)
+        {
+            int n = Math.Min(EeMaxWords, count - done);
+            var p = new List<byte>();
+            Frame.PutU16(p, (ushort)(addr + done));
+            Frame.PutU16(p, (ushort)n);
+            byte[] r = Transact(Cmd.EeRead, p.ToArray(), 300, 3, ct);
+            if (r.Length < 2 * n) throw new LinkException("EEPROM 응답 길이 부족");
+            for (int i = 0; i < n; i++) result[done + i] = Frame.U16(r, 2 * i);
+        }
+        return result;
+    }
+
+    public const int EeMaxWords = 7;
 
     public void Reset(CancellationToken ct) => Transact(Cmd.Reset, ReadOnlySpan<byte>.Empty, 500, 1, ct);
 
     private static byte[] AddrWords(uint addr, ReadOnlySpan<ushort> words)
     {
-        if (words.Length > Frame.MaxDataWords) throw new ArgumentException("블록이 512워드를 넘습니다.");
+        if (words.Length > Frame.MaxDataWords) throw new ArgumentException("블록 512워드 초과");
         var p = new List<byte>(4 + 2 * words.Length);
         Frame.PutU32(p, addr);
         foreach (ushort w in words) Frame.PutU16(p, w);

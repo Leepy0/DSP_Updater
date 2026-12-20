@@ -117,7 +117,7 @@ public partial class MainWindow : Window
         if (!File.Exists(path))
         {
             RemoveRecent(path);
-            ShowNotice("파일이 없습니다", path, "옮겨졌거나 지워져 최근 목록에서 뺐습니다.");
+            ShowNotice("파일 없음", path, "이동 또는 삭제됨 · 최근 목록에서 제외");
             return;
         }
         LoadImage(path, quiet: false);
@@ -131,9 +131,9 @@ public partial class MainWindow : Window
         try
         {
             if (!string.Equals(Path.GetExtension(path), FirmwareExt, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"{Path.GetFileName(path)}은(는) .out 파일이 아닙니다.");
+                throw new InvalidDataException($"{Path.GetFileName(path)}은(는) .out 파일 아님");
             var fi = new FileInfo(path);
-            if (fi.Length > MaxFileBytes) throw new InvalidDataException($"파일이 너무 큽니다 ({fi.Length / 1048576} MB).");
+            if (fi.Length > MaxFileBytes) throw new InvalidDataException($"파일 크기 초과 ({fi.Length / 1048576} MB)");
             FirmwareImage img = FirmwareImage.Load(path);
             var issues = img.Validate();
             _image = img;
@@ -159,10 +159,10 @@ public partial class MainWindow : Window
         {
             if (!quiet)
             {
-                AddLog(LogLevel.Error, $"파일을 읽을 수 없습니다: {path}: {ex.Message}");
-                ShowNotice("파일을 열 수 없습니다", ex.Message,
-                    "CCS로 플래시 빌드한 F2808 프로젝트의 .out(Debug 또는 Release 폴더)을 고르세요." +
-                    (_image != null ? " 지금 열린 펌웨어는 그대로입니다." : ""));
+                AddLog(LogLevel.Error, $"파일 읽기 실패: {path}: {ex.Message}");
+                ShowNotice("파일 열기 실패", ex.Message,
+                    "CCS 플래시 빌드한 F2808 프로젝트의 .out(Debug 또는 Release 폴더) 선택" +
+                    (_image != null ? " · 현재 열린 펌웨어 유지" : ""));
             }
             else
             {
@@ -179,14 +179,14 @@ public partial class MainWindow : Window
         var fi = new FileInfo(_image.Path);
         if (!fi.Exists)
         {
-            ShowNotice("펌웨어 파일이 없습니다", _image.Path, "옮겨졌거나 지워졌습니다. 파일을 다시 고르세요.");
+            ShowNotice("펌웨어 파일 없음", _image.Path, "이동 또는 삭제됨 · 파일 다시 선택");
             return false;
         }
         if ((fi.LastWriteTimeUtc, fi.Length) == _imageStamp) return true;
-        AddLog(LogLevel.Warn, $"파일이 바뀌어 다시 읽었습니다: {fi.Name} ({fi.LastWriteTime:HH:mm:ss})");
+        AddLog(LogLevel.Warn, $"파일 변경 감지 · 다시 읽음: {fi.Name} ({fi.LastWriteTime:HH:mm:ss})");
         uint before = _image.Crc32;
         if (!LoadImage(_image.Path, quiet: false) || !_imageOk) return false;
-        if (_image.Crc32 != before) ShowToast($"파일이 바뀌어 새로 읽었습니다 · CRC32 0x{_image.Crc32:X8}");
+        if (_image.Crc32 != before) ShowToast($"파일 변경 감지 · 다시 읽음 · CRC32 0x{_image.Crc32:X8}");
         return true;
     }
 
@@ -219,7 +219,7 @@ public partial class MainWindow : Window
         if (file != null)
         {
             if (new FileInfo(file).Length > MaxFileBytes) return (DropKind.TooBig, file, "");
-            return (DropKind.Ok, file, items.Length > 1 ? $"{items.Length}개 중 첫 .out 파일만 엽니다." : "");
+            return (DropKind.Ok, file, items.Length > 1 ? $"{items.Length}개 중 첫 .out 파일만 열기" : "");
         }
         string? folder = items.FirstOrDefault(Directory.Exists);
         if (folder != null)
@@ -239,7 +239,7 @@ public partial class MainWindow : Window
             if (outs.Length == 0) return (DropKind.NoOutInFolder, null, "");
             string newest = outs.OrderByDescending(File.GetLastWriteTimeUtc).First();
             return (DropKind.Ok, newest, outs.Length > 1
-                ? $"폴더 안 .out {outs.Length}개 중 가장 최근 파일입니다 ({Path.GetRelativePath(folder, newest)})."
+                ? $"폴더 안 .out {outs.Length}개 중 최신 파일 ({Path.GetRelativePath(folder, newest)})"
                 : $"폴더 안 {Path.GetRelativePath(folder, newest)}");
         }
         return (DropKind.NotOut, items[0], "");
@@ -266,12 +266,12 @@ public partial class MainWindow : Window
         DropIcon.Text = ok ? IcoDrop : IcoBlocked;
         (DropTitle.Text, DropDetail.Text) = kind switch
         {
-            DropKind.Ok => ($"놓으면 {Path.GetFileName(path)}을(를) 엽니다", detail.Length > 0 ? detail : "TI 링커 출력 (.out)"),
-            DropKind.Busy => ("업데이트 중에는 파일을 바꿀 수 없습니다", "끝나거나 취소(Esc)한 뒤에 다시 놓으세요."),
-            DropKind.NotOut => (".out 파일만 열 수 있습니다", $"{Path.GetFileName(path)}은(는) .out이 아닙니다. CCS 빌드 결과 폴더(Debug · Release)의 .out을 끌어오세요."),
-            DropKind.NoOutInFolder => ("폴더 안에 .out이 없습니다", "CCS 프로젝트 폴더나 Debug · Release 폴더, 또는 .out 파일을 끌어오세요."),
-            DropKind.Virtual => ("먼저 폴더에 저장하세요", "메일 첨부나 압축 파일 안의 파일은 바로 열 수 없습니다. 바탕 화면 등에 저장한 뒤 끌어오세요."),
-            _ => ("파일이 너무 큽니다", $"{Path.GetFileName(path)}은(는) 64 MB를 넘습니다. 펌웨어 .out이 맞는지 확인하세요."),
+            DropKind.Ok => ($"놓으면 {Path.GetFileName(path)} 열기", detail.Length > 0 ? detail : "TI 링커 출력 (.out)"),
+            DropKind.Busy => ("업데이트 중 파일 변경 불가", "완료 또는 취소(Esc) 후 다시 놓기"),
+            DropKind.NotOut => (".out 파일만 가능", $"{Path.GetFileName(path)}은(는) .out 아님 · CCS 빌드 결과 폴더(Debug · Release)의 .out 사용"),
+            DropKind.NoOutInFolder => ("폴더 안에 .out 없음", "CCS 프로젝트 폴더, Debug · Release 폴더 또는 .out 파일 사용"),
+            DropKind.Virtual => ("폴더에 먼저 저장 필요", "메일 첨부·압축 파일 안의 파일은 바로 열기 불가 · 바탕 화면 등에 저장 후 끌어오기"),
+            _ => ("파일 크기 초과", $"{Path.GetFileName(path)} 64 MB 초과 · 펌웨어 .out 여부 확인"),
         };
         DropOverlay.Visibility = Visibility.Visible;
     }
@@ -494,7 +494,7 @@ public partial class MainWindow : Window
         {
             if (!double.TryParse(osc.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || v < 5 || v > 35)
             {
-                err.Text = "크리스탈 주파수는 5~35 사이 숫자로 입력하세요.";
+                err.Text = "크리스탈 주파수: 5~35 사이 숫자 입력";
                 osc.Focus();
                 return;
             }
@@ -540,8 +540,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            AddLog(LogLevel.Error, $"폴더를 열 수 없습니다: {path}: {ex.Message}");
-            ShowToast($"폴더를 열 수 없습니다: {path}");
+            AddLog(LogLevel.Error, $"폴더 열기 실패: {path}: {ex.Message}");
+            ShowToast($"폴더 열기 실패: {path}");
         }
     }
 
@@ -575,7 +575,7 @@ public partial class MainWindow : Window
         UpdateOptions opt = Options();
         if (SelectedPort is not string port)
         {
-            ShowNotice("COM 포트가 없습니다", "USB-시리얼 변환기를 꽂으면 자동으로 찾습니다.", "PC COM 포트를 쓰면 ↻를 누르세요.");
+            ShowNotice("COM 포트 없음", "USB-시리얼 변환기 연결 시 자동 인식", "PC COM 포트 사용 시 ↻ 클릭");
             return;
         }
 
@@ -586,7 +586,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {
-            ShowNotice("업데이트용 로더가 없습니다", ex.Message, "도구 › 로더 폴더 열기에서 stage1.bin, kernel.bin을 넣으세요.");
+            ShowNotice("업데이트용 로더 없음", ex.Message, "도구 › 로더 폴더 열기 → stage1.bin, kernel.bin 넣기");
             return;
         }
 
@@ -597,6 +597,8 @@ public partial class MainWindow : Window
         _lastFailed = false;
         foreach (StepItem s in _steps) s.Reset();
         SetRunningUi();
+        AgvText.Text = "–";
+        AgvText.ClearValue(TextBlock.ForegroundProperty);
         SetState(IcoSync, $"{port} 여는 중", "", null);
         AddLog(LogLevel.Info, $"시작: {port}, 파일 {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8}), 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
 
@@ -614,44 +616,45 @@ public partial class MainWindow : Window
                 opened = true;
                 var session = new UpdateSession(link, loaders, image, opt, progress, Log);
                 _session = session;
+                session.AgvRead += a => Dispatcher.InvokeAsync(() => ShowAgv(a));
                 return session.Run(ct);
             });
             _settings.Set("LastResult", $"ok|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
-            AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud, r.BaudFellBack ? $"fallback from {r.RequestedBaud}" : "");
+            AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud, r.BaudFellBack ? $"fallback from {r.RequestedBaud}" : "", r.Agv);
             string fell = r.BaudFellBack
-                ? $" {r.RequestedBaud:N0} bps가 안 돼 {r.Baud:N0} bps로 썼습니다. 이 보드는 설정 › 통신 속도를 {r.Baud:N0}로 두면 매번 1~2초 빠릅니다."
+                ? $"\n· {r.RequestedBaud:N0} bps 실패 → {r.Baud:N0} bps로 진행\n· 이 보드는 설정 › 통신 속도 {r.Baud:N0}로 두면 회당 1~2초 단축"
                 : "";
             ShowResult(true, $"완료 · {r.Elapsed.TotalSeconds:0.0}초",
-                $"부트 점퍼를 빼고 장치 전원을 다시 켜면 새 펌웨어로 시작합니다.{fell}\nCRC32 0x{r.Crc32:X8} · {r.Baud:N0} bps · 재전송 {r.Retries}회");
+                $"부트 점퍼 제거 후 장치 전원 재투입 → 새 펌웨어로 시작{fell}\n{(r.Agv != null ? r.Agv.Text + " · " : "")}CRC32 0x{r.Crc32:X8} · {r.Baud:N0} bps · 재전송 {r.Retries}회");
             Notify(ok: true);
             chainNext = _autoNext;
         }
         catch (OperationCanceledException)
         {
             bool touched = _session?.FlashTouched == true;
-            AddLog(LogLevel.Warn, "사용자가 취소했습니다.");
-            AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? "flash erased" : "");
+            AddLog(LogLevel.Warn, "사용자 취소");
+            AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? "flash erased" : "", _session?.Agv);
             ShowResult(false, touched ? "취소됨 · 장치에 펌웨어 없음" : "취소됨 · 장치는 그대로", touched
-                ? "플래시를 지운 뒤 중단했습니다. 케이블과 부트 점퍼를 그대로 두고 장치 전원을 다시 켠 뒤 다시 시도(F5)하세요."
-                : "장치는 바뀌지 않았습니다.");
+                ? "플래시 삭제 후 중단 · 케이블·부트 점퍼 유지, 장치 전원 재투입 후 다시 시도(F5)"
+                : "장치 변경 없음");
         }
         catch (Exception ex) when (ex is LinkException or DeviceException or InvalidOperationException or InvalidDataException
                                        or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
         {
             bool touched = _session?.FlashTouched == true;
             bool waitingTimeout = auto && ex is LinkException && _session?.Stage == UpdateStage.WaitDevice && !touched;
-            AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, $"{ex.GetType().Name}: {ex.Message}");
+            AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, ex.Message);
             if (waitingTimeout)
             {
                 // 다음 장치 자동 대기 중 시간 초과: 실패가 아니라 대기 종료
                 foreach (StepItem s in _steps) s.Reset();
-                SetState(IcoReady, "다음 장치 대기를 마쳤습니다", "다음 장치를 연결하고 업데이트 시작(F5)을 누르세요.", null);
+                SetState(IcoReady, "다음 장치 대기 종료", "다음 장치 연결 후 업데이트 시작(F5)", null);
             }
             else
             {
                 var (what, fix) = Explain(ex, port, opened, touched);
                 AppLog.History(port, image.Path, image.Crc32, "fail", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0,
-                               $"{_session?.Stage}: {ex.Message}");
+                               $"{_session?.Stage}: {ex.Message}", _session?.Agv);
                 _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
                 string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
                 ShowResult(false, touched ? $"{stage} 실패 · 장치에 펌웨어 없음" : $"{stage} 실패 · 장치는 그대로", $"{what}\n{fix}");
@@ -682,15 +685,15 @@ public partial class MainWindow : Window
     private static (string What, string Fix) Explain(Exception ex, string port, bool opened, bool touched)
     {
         string retry = touched
-            ? "케이블과 부트 점퍼를 그대로 두고 장치 전원을 다시 켠 뒤 다시 시도(F5)하세요. ROM 부트는 지워지지 않으므로 복구됩니다."
-            : "장치 전원을 다시 켜고 다시 시도(F5)하세요.";
+            ? "케이블·부트 점퍼 유지, 장치 전원 재투입 후 다시 시도(F5) · ROM 부트는 지워지지 않아 복구 가능"
+            : "장치 전원 재투입 후 다시 시도(F5)";
         return ex switch
         {
-            UnauthorizedAccessException when !opened => ($"{port}를 다른 프로그램이 쓰고 있습니다.", "SDFlash · 터미널 프로그램을 닫고 다시 시도(F5)하세요."),
-            IOException or ArgumentException when !opened => ($"{port}를 열 수 없습니다.", "USB-시리얼 변환기를 다시 꽂고 포트를 고른 뒤 다시 시도(F5)하세요."),
-            IOException or UnauthorizedAccessException or TimeoutException => ("통신이 끊겼습니다 (케이블 또는 USB 변환기 분리).", retry),
+            UnauthorizedAccessException when !opened => ($"{port} 다른 프로그램에서 사용 중", "SDFlash · 터미널 프로그램 종료 후 다시 시도(F5)"),
+            IOException or ArgumentException when !opened => ($"{port} 열기 실패", "USB-시리얼 변환기 재연결, 포트 선택 후 다시 시도(F5)"),
+            IOException or UnauthorizedAccessException or TimeoutException => ("통신 끊김 (케이블 또는 USB 변환기 분리)", retry),
             LinkException le => (le.Message, le.Fix ?? retry),
-            DeviceException de => ($"장치가 오류를 보고했습니다. {de.Message}", retry),
+            DeviceException de => ($"장치 오류 보고 · {de.Message}", retry),
             _ => (ex.Message, retry),
         };
     }
@@ -699,7 +702,7 @@ public partial class MainWindow : Window
     private async Task WaitNextDevice()
     {
         int mark = _idleGen;
-        FooterText.Text = "3초 뒤 다음 장치를 기다립니다 · 설정에서 끌 수 있음";
+        FooterText.Text = "3초 뒤 다음 장치 대기 · 설정에서 끄기 가능";
         await Task.Delay(3000);
         if (_running || _idleGen != mark || !_autoNext || _image == null) { UpdateFooter(); return; }
         StartUpdate(auto: true);
@@ -710,9 +713,9 @@ public partial class MainWindow : Window
         if (_cts == null || _cts.IsCancellationRequested) return;
         if (_session?.FlashTouched == true)
         {
-            bool stop = ConfirmDialog.Show(this, "업데이트를 중단할까요?",
-                "플래시를 이미 지우기 시작했습니다. 지금 중단하면 장치에 펌웨어가 없는 상태로 남습니다. " +
-                "케이블과 부트 점퍼를 그대로 두고 다시 업데이트하면 복구됩니다.",
+            bool stop = ConfirmDialog.Show(this, "업데이트 중단 확인",
+                "· 플래시 삭제 시작됨\n· 지금 중단 시 장치에 펌웨어 없는 상태로 남음\n" +
+                "· 케이블·부트 점퍼 유지 후 다시 업데이트하면 복구",
                 "업데이트 중단", "계속 진행");
             if (!stop) return;
         }
@@ -742,7 +745,7 @@ public partial class MainWindow : Window
                        : $"{p.Elapsed.TotalSeconds:0}초"),
                    ("통신 속도", $"{p.Baud:N0} bps"));
         if (waiting)
-            SetState(IcoPower, "부트 점퍼를 꽂고 장치 전원을 켜세요", p.Message, null);
+            SetState(IcoPower, "부트 점퍼 꽂고 장치 전원 켜기", p.Message, null);
         else
             SetState(IcoSync, StageName(p.Stage), p.Message, null);
     }
@@ -767,18 +770,18 @@ public partial class MainWindow : Window
         TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
 
         if (_image == null)
-            SetState(IcoOpen, "펌웨어 .out 파일을 고르세요", "아래 버튼(Ctrl+O)이나 최근 파일에서 고르거나, .out 파일 또는 CCS 프로젝트 폴더를 창에 끌어다 놓으세요.", null);
+            SetState(IcoOpen, "펌웨어 .out 파일 선택", "아래 버튼(Ctrl+O) 또는 최근 파일에서 선택 · .out 파일이나 CCS 프로젝트 폴더를 창에 끌어다 놓기 가능", null);
         else if (!_imageOk)
-            SetState(IcoError, "이 파일은 쓸 수 없습니다", "왼쪽 검사 결과를 확인하세요.", "SystemFillColorCriticalBrush");
+            SetState(IcoError, "사용 불가 파일", "왼쪽 검사 결과 확인", "SystemFillColorCriticalBrush");
         else if (PortBox.SelectedItem == null)
-            SetState(IcoWarn, "COM 포트가 없습니다", "USB-시리얼 변환기를 꽂으면 자동으로 찾습니다.", "SystemFillColorCautionBrush");
+            SetState(IcoWarn, "COM 포트 없음", "USB-시리얼 변환기 연결 시 자동 인식", "SystemFillColorCautionBrush");
         else
             SetState(IcoReady, "준비됨", "① 케이블 연결  ② 부트 점퍼 꽂기  ③ 업데이트 시작(F5)  ④ 장치 전원 켜기", null);
 
         UpdateMetricsIdleSide();
-        FilePath.Text = _image == null ? ".out 파일. 창 아무 곳에나 끌어다 놓아도 됩니다." : FilePath.Text;
+        FilePath.Text = _image == null ? ".out 파일 · 창 아무 곳에나 끌어다 놓기 가능" : FilePath.Text;
         BaudHint.Text = _baud > 115200
-            ? $"통신 속도 {_baud:N0} bps · 보드 트랜시버가 지원해야 합니다 (안 되면 115,200으로 자동 하향). 설정 메뉴에서 변경"
+            ? $"통신 속도 {_baud:N0} bps · 보드 트랜시버 지원 필요 (실패 시 115,200으로 자동 하향) · 설정 메뉴에서 변경"
             : $"통신 속도 {_baud:N0} bps · 설정 메뉴에서 변경";
         UpdateStatusBar();
     }
@@ -999,11 +1002,11 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetText(sb.ToString());
-            ShowToast($"기록 {n}줄을 복사했습니다");
+            ShowToast($"기록 {n}줄 복사됨");
         }
         catch (COMException)
         {
-            ShowToast("클립보드를 다른 프로그램이 쓰고 있습니다. 잠시 뒤 다시 복사하세요.");
+            ShowToast("클립보드 사용 중 (다른 프로그램) · 잠시 후 다시 복사");
         }
     }
 
@@ -1148,13 +1151,24 @@ public partial class MainWindow : Window
         _settings.Set("WinMax", WindowState == WindowState.Maximized);
     }
 
+    /// <summary>EEPROM에서 읽은 AGV TYPE·ID 표시. 체크섬 불일치 · 빈 EEPROM은 주의 색</summary>
+    private void ShowAgv(AgvIdentity a)
+    {
+        AgvText.Text = a.Blank ? "EEPROM 비어 있음" : $"TYPE {a.Type} · ID {a.Id}";
+        AgvText.ToolTip = a.Text;
+        if (a.Blank || !a.ChecksumOk || !a.InRange)
+            AgvText.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
+        else
+            AgvText.ClearValue(TextBlock.ForegroundProperty);
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         bool abort = false;
         if (_running)
         {
-            bool stop = ConfirmDialog.Show(this, "업데이트 중입니다",
-                "지금 닫으면 업데이트가 중단되고, 플래시를 지운 뒤라면 장치에 펌웨어가 없는 상태로 남습니다.",
+            bool stop = ConfirmDialog.Show(this, "업데이트 진행 중",
+                "· 지금 닫으면 업데이트 중단\n· 플래시 삭제 후라면 장치에 펌웨어 없는 상태로 남음",
                 "중단하고 닫기", "계속 진행");
             if (!stop)
             {

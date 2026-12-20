@@ -22,14 +22,21 @@ public static class AppLog
         Append(Path.Combine(Folder, $"{at:yyyy-MM-dd}.log"), $"{at:HH:mm:ss.fff} {level3,-5} {message}{Environment.NewLine}");
     }
 
-    /// <summary>시각, 포트, 파일, CRC32, 결과(ok/fail/cancel), 초, bps, 내용</summary>
-    public static void History(string port, string file, uint crc, string result, double seconds, int baud, string detail)
+    private const string HistoryHeader = "time,port,file,crc32,result,seconds,baud,detail,agv_type,agv_id,eeprom";
+
+    /// <summary>시각, 포트, 파일, CRC32, 결과(ok/fail/cancel), 초, bps, 내용, AGV TYPE·ID, EEPROM 상태(ok/checksum/blank/none)</summary>
+    public static void History(string port, string file, uint crc, string result, double seconds, int baud, string detail,
+                               AgvIdentity? agv = null)
     {
+        RotateOldHistory();
         if (!File.Exists(HistoryPath))
-            Append(HistoryPath, "time,port,file,crc32,result,seconds,baud,detail" + Environment.NewLine);
+            Append(HistoryPath, HistoryHeader + Environment.NewLine);
+        string ee = agv == null ? "none" : agv.Blank ? "blank" : !agv.ChecksumOk ? "checksum" : "ok";
         string line = string.Join(",",
             DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), Csv(port), Csv(file), $"0x{crc:X8}", result,
-            seconds.ToString("0.0", CultureInfo.InvariantCulture), baud.ToString(CultureInfo.InvariantCulture), Csv(detail));
+            seconds.ToString("0.0", CultureInfo.InvariantCulture), baud.ToString(CultureInfo.InvariantCulture), Csv(detail),
+            agv == null || agv.Blank ? "" : agv.Type.ToString(CultureInfo.InvariantCulture),
+            agv == null || agv.Blank ? "" : agv.Id.ToString(CultureInfo.InvariantCulture), ee);
         Append(HistoryPath, line + Environment.NewLine);
     }
 
@@ -53,6 +60,24 @@ public static class AppLog
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return (0, 0);
+        }
+    }
+
+    /// <summary>열이 적은 옛 history.csv는 history_v1.csv로 옮기고 새로 시작</summary>
+    private static void RotateOldHistory()
+    {
+        try
+        {
+            if (!File.Exists(HistoryPath)) return;
+            string? first = File.ReadLines(HistoryPath, Encoding.UTF8).FirstOrDefault();
+            if (first == null || first.TrimStart('\uFEFF') == HistoryHeader) return;
+            string old = Path.Combine(Folder, "history_v1.csv");
+            if (File.Exists(old)) File.AppendAllLines(old, File.ReadLines(HistoryPath, Encoding.UTF8).Skip(1), Encoding.UTF8);
+            else File.Copy(HistoryPath, old);
+            File.Delete(HistoryPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
