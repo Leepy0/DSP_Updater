@@ -1,10 +1,10 @@
 ******************************************************************************
              TMS320C2000 Linker Unix v22.6.1                   
 ******************************************************************************
->> Linked Fri Dec 18 14:09:26 2026
+>> Linked Sun Dec 20 03:54:59 2026
 
 OUTPUT FILE NAME:   <build/stage1.out>
-ENTRY POINT SYMBOL: "_s1_entry"  address: 0000bb00
+ENTRY POINT SYMBOL: "_s1_entry"  address: 0000bb08
 
 
 MEMORY CONFIGURATION
@@ -13,7 +13,7 @@ MEMORY CONFIGURATION
 ----------------------  --------  ---------  --------  --------  ----  --------
 PAGE 0:
   S1CFG                 0000b800   00000010  00000004  0000000c  RWIX
-  S1PROG                0000b810   000007f0  000002fd  000004f3  RWIX
+  S1PROG                0000b810   000007f0  00000305  000004eb  RWIX
 
 PAGE 1:
   M0                    00000040   000003c0  00000209  000001b7  RWIX
@@ -75,12 +75,12 @@ section   page    origin      length       input sections
 s1cfg      0    0000b800    00000004     
                   0000b800    00000004     stage1.obj (s1cfg)
 
-.text      0    0000b810    000002f0     
-                  0000b810    00000230     proto.obj (.text)
-                  0000ba40    000000c0     stage1.obj (.text)
+.text      0    0000b810    000002f8     
+                  0000b810    00000238     proto.obj (.text)
+                  0000ba48    000000c0     stage1.obj (.text)
 
-s1entry    0    0000bb00    0000000d     
-                  0000bb00    0000000d     entry.obj (s1entry)
+s1entry    0    0000bb08    0000000d     
+                  0000bb08    0000000d     entry.obj (s1entry)
 
 dspu_buf   1    00000040    00000205     UNINITIALIZED
                   00000040    00000205     proto.obj (dspu_buf)
@@ -278,14 +278,14 @@ MODULE SUMMARY
        ------                           ----   ----------------   ------------------
     build/stage1/
        DSP280x_GlobalVariableDefs.obj   0      0                  2336              
-       proto.obj                        560    0                  521               
+       proto.obj                        568    0                  521               
        stage1.obj                       192    4                  0                 
        entry.obj                        13     0                  0                 
     +--+--------------------------------+------+------------------+--------------------+
-       Total:                           765    4                  2857              
+       Total:                           773    4                  2857              
                                                                                     
     +--+--------------------------------+------+------------------+--------------------+
-       Grand Total:                     765    4                  2857              
+       Grand Total:                     773    4                  2857              
 
 
 GLOBAL DATA SYMBOLS: SORTED BY DATA PAGE
@@ -435,15 +435,15 @@ abs   ffffffff  ___TI_prof_data_start
 abs   ffffffff  ___binit__           
 abs   ffffffff  ___c_args__          
 abs   ffffffff  ___cinit__           
-0     0000bb00  ___etext__           
+0     0000bb08  ___etext__           
 abs   ffffffff  ___pinit__           
 0     0000b810  ___text__            
 0     0000b882  _crc16_byte          
-0     0000ba24  _crc32_words         
+0     0000ba2c  _crc32_words         
 1     00000248  _g_go_addr           
 1     00000246  _g_new_brr           
 0     0000b967  _proto_loop          
-0     0000bb00  _s1_entry            
+0     0000bb08  _s1_entry            
 0     0000b800  _s1cfg               
 0     0000b87a  _sci_drain           
 0     0000b857  _sci_get             
@@ -451,12 +451,12 @@ abs   ffffffff  ___pinit__
 0     0000b836  _sci_init_fifo       
 0     0000b82c  _sci_put             
 0     0000b824  _sci_set_brr         
-0     0000ba6c  _stage1_main         
+0     0000ba74  _stage1_main         
 0     0000b814  _timer_init          
 0     0000b810  _timer_now           
 abs   ffffffff  binit                
 abs   ffffffff  cinit                
-0     0000bb00  etext                
+0     0000bb08  etext                
 abs   ffffffff  pinit                
 
 
@@ -477,11 +477,11 @@ page  address   name
 0     0000b87a  _sci_drain           
 0     0000b882  _crc16_byte          
 0     0000b967  _proto_loop          
-0     0000ba24  _crc32_words         
-0     0000ba6c  _stage1_main         
-0     0000bb00  ___etext__           
-0     0000bb00  _s1_entry            
-0     0000bb00  etext                
+0     0000ba2c  _crc32_words         
+0     0000ba74  _stage1_main         
+0     0000bb08  ___etext__           
+0     0000bb08  _s1_entry            
+0     0000bb08  etext                
 1     00000246  _g_new_brr           
 1     00000248  _g_go_addr           
 1     00000880  _DevEmuRegs          
