@@ -12,44 +12,11 @@ jobs:
       - name: Capture
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force docs/screenshots | Out-Null
           Invoke-WebRequest https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe -OutFile $env:RUNNER_TEMP\DspUpdater.exe
           $out = "$env:RUNNER_TEMP\sample\app_2808.out"
           New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
           python tools/make_sample_out.py $out
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type @"
-          using System; using System.Runtime.InteropServices;
-          public static class W { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-            public struct RECT { public int L, T, R, B; } }
-          "@
-          [W]::SetProcessDPIAware() | Out-Null
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          Write-Host "screen $($b.Width)x$($b.Height)"
-          foreach ($theme in 'Light','Dark') {
-            $dir = "$env:LOCALAPPDATA\DspUpdater"
-            New-Item -ItemType Directory -Force $dir | Out-Null
-            @{ LastFile = $out; Recent = $out; Theme = $theme; UpdateAuto = '0'; Baud = '460800'; WinW = '1040'; WinH = '720' } | ConvertTo-Json | Set-Content "$dir\settings.json" -Encoding utf8
-            $p = Start-Process $env:RUNNER_TEMP\DspUpdater.exe -PassThru
-            Start-Sleep 12
-            $p.Refresh()
-            $h = $p.MainWindowHandle
-            [W]::SetForegroundWindow($h) | Out-Null
-            Start-Sleep 2
-            $r = New-Object W+RECT
-            [W]::GetWindowRect($h, [ref]$r) | Out-Null
-            $w = $r.R - $r.L; $hgt = $r.B - $r.T
-            Write-Host "$theme window $w x $hgt at $($r.L),$($r.T)"
-            if ($w -le 0) { $r.L = 0; $r.T = 0; $w = $b.Width; $hgt = $b.Height }
-            $bmp = New-Object System.Drawing.Bitmap $w, $hgt
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
-            $bmp.Save("docs/screenshots/main-$($theme.ToLower()).png", [System.Drawing.Imaging.ImageFormat]::Png)
-            $p.Kill(); Start-Sleep 2
-          }
+          ./tools/capture.ps1 -Exe $env:RUNNER_TEMP\DspUpdater.exe -Out $out
           Get-ChildItem docs/screenshots
       - name: Commit
         shell: bash

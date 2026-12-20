@@ -1,0 +1,106 @@
+# 최신 릴리스 exe를 띄워 메인 · 메뉴 · 팝업 · 진행 · 실패 화면을 캡처 (Windows 러너용)
+param([string]$Exe, [string]$Out, [string]$Dir = "docs/screenshots")
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2,0,0,0,0); mouse_event(4,0,0,0,0); }
+  public static void Move(int x, int y) { SetCursorPos(x, y); }
+}
+"@
+[W]::SetProcessDPIAware() | Out-Null
+New-Item -ItemType Directory -Force $Dir | Out-Null
+$AE = [System.Windows.Automation.AutomationElement]
+$TS = [System.Windows.Automation.TreeScope]
+
+function Shot([string]$name) {
+  Start-Sleep -Milliseconds 700
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+  $bmp.Save("$Dir/$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+  Write-Host "saved $name"
+}
+function Find([string]$name, $root = $null) {
+  if ($null -eq $root) { $root = $AE::RootElement }
+  $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name)
+  for ($i = 0; $i -lt 20; $i++) {
+    $e = $root.FindFirst($TS::Descendants, $c)
+    if ($e) { return $e }
+    Start-Sleep -Milliseconds 250
+  }
+  Write-Host "not found: $name"; return $null
+}
+function ClickEl($e) {
+  if (-not $e) { return }
+  $r = $e.Current.BoundingRectangle
+  [W]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+}
+function HoverEl($e) {
+  if (-not $e) { return }
+  $r = $e.Current.BoundingRectangle
+  [W]::Move([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+}
+function Key([string]$k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 400 }
+
+# 설정: 마지막 파일 + 없는 최근 파일 1개, 밝은 테마, 자동 확인 끔, 화면에 맞는 창
+$set = "$env:LOCALAPPDATA\DspUpdater"
+New-Item -ItemType Directory -Force $set | Out-Null
+$missing = "C:\fw\old\app_2808_v1.out"
+@{ LastFile = $Out; Recent = "$Out|$missing"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+  ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+
+$p = Start-Process $Exe -PassThru
+Start-Sleep 12
+$p.Refresh()
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+$win = $AE::FromHandle($p.MainWindowHandle)
+Shot "01-main"
+
+# 메뉴
+ClickEl (Find "파일(F)" $win); Shot "02-menu-file"
+HoverEl (Find "최근 파일" $AE::RootElement); Start-Sleep 1; Shot "03-menu-file-recent"; Key "{ESC}"; Key "{ESC}"
+ClickEl (Find "설정(S)" $win); Shot "04-menu-settings"
+HoverEl (Find "화면 테마" $AE::RootElement); Start-Sleep 1; Shot "05-menu-theme"; Key "{ESC}"; Key "{ESC}"
+ClickEl (Find "도구(T)" $win); Shot "06-menu-tools"; Key "{ESC}"
+ClickEl (Find "도움말(H)" $win); Shot "07-menu-help"; Key "{ESC}"
+
+# 포트 목록
+ClickEl ($win.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox))))
+Shot "08-port-list"; Key "{ESC}"
+
+# 고급 설정
+ClickEl (Find "설정(S)" $win); ClickEl (Find "고급 설정…" $AE::RootElement); Start-Sleep 1; Shot "09-advanced"; Key "{ESC}"
+
+# 정보 · 프로그램 업데이트
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "{F1}"; Start-Sleep 1; Shot "10-about"; Key "{ESC}"
+
+# 없는 최근 파일 → 상태 영역 안내
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+ClickEl (Find "app_2808_v1.out" $win); Shot "11-notice-missing-file"
+
+# 업데이트 시작: 장치 대기 → 10초 뒤 원인 안내
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+Key "{F5}"; Start-Sleep 3; Shot "12-waiting-device"
+Start-Sleep 9; Shot "13-waiting-no-response"
+
+# 업데이트 중 닫기 → 확인 대화상자, 계속 진행
+ClickEl (Find "닫기" $win); Start-Sleep 1; Shot "14-confirm-close"; Key "{ESC}"
+
+# 기록 창
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^l"; Start-Sleep 1; Shot "15-log-window"; Key "{ESC}"
+
+# 60초 대기 끝 → 실패 화면
+Start-Sleep 50
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+Shot "16-failed-no-device"
+
+# 다시 시작 후 Esc 취소
+Key "{F5}"; Start-Sleep 3; Key "{ESC}"; Start-Sleep 2; Shot "17-cancelled"
+$p.Kill()
