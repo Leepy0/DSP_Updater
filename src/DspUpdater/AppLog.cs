@@ -60,7 +60,7 @@ public static class AppLog
         Append(HistoryPath, line + Environment.NewLine);
         return new ResultEntry(now, result, file, fileTime, crc,
             agv == null || agv.Blank ? null : agv.Type, agv == null || agv.Blank ? null : agv.Id, ee,
-            detail.StartsWith(FlashErased, StringComparison.Ordinal));
+            detail.StartsWith(FlashErased, StringComparison.Ordinal), detail);
     }
 
     /// <summary>최근 결과 (오래된 것부터). 재실행 때 메인 기록에 다시 표시</summary>
@@ -86,7 +86,7 @@ public static class AppLog
                 int? type = int.TryParse(At(cType), out int tv) ? tv : null;
                 int? id = int.TryParse(At(cId), out int iv) ? iv : null;
                 list.Add(new ResultEntry(t, At(cRes), At(cFile).TrimStart('\''), ft, crc, type, id, cEe < 0 ? "none" : At(cEe),
-                    At(cDetail).StartsWith(FlashErased, StringComparison.Ordinal)));
+                    At(cDetail).StartsWith(FlashErased, StringComparison.Ordinal), At(cDetail)));
             }
             return list;
         }
@@ -96,12 +96,15 @@ public static class AppLog
         }
     }
 
-    /// <summary>같은 펌웨어 파일 이름으로 성공했던 AGV TYPE (지우기 전 대상 확인용)</summary>
-    public static int[] KnownAgvTypes(string fileName)
+    /// <summary>
+    /// 같은 펌웨어 파일(전체 경로)로 성공했던 AGV TYPE (지우기 전 대상 확인용).
+    /// 파일 이름만 보면 흔한 이름(app_2808.out 등)이 다른 TYPE 프로젝트와 섞이므로 경로로 찾음
+    /// </summary>
+    public static int[] KnownAgvTypes(string filePath)
     {
         try
         {
-            if (!File.Exists(HistoryPath) || fileName.Length == 0) return [];
+            if (!File.Exists(HistoryPath) || filePath.Length == 0) return [];
             using var fs = new FileStream(HistoryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var rd = new StreamReader(fs, Encoding.UTF8);
             string? first = rd.ReadLine();
@@ -114,7 +117,7 @@ public static class AppLog
             {
                 string[] c = Csv.Split(l);
                 if (c.Length <= Math.Max(cFile, Math.Max(cRes, cType)) || c[cRes] != "ok") continue;
-                if (!string.Equals(Path.GetFileName(c[cFile].TrimStart('\'')), fileName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(c[cFile].TrimStart('\''), filePath, StringComparison.OrdinalIgnoreCase)) continue;
                 if (int.TryParse(c[cType], NumberStyles.Integer, CultureInfo.InvariantCulture, out int t)) types.Add(t);
             }
             return types.ToArray();
@@ -206,13 +209,15 @@ public static class AppLog
 
 /// <summary>업데이트 결과 한 줄 (메인 기록 · history.csv)</summary>
 public sealed record ResultEntry(DateTime At, string Result, string File, DateTime? FileTime, uint Crc, int? AgvType, int? AgvId, string Eeprom,
-                                 bool FlashEmpty = false)
+                                 bool FlashEmpty = false, string Detail = "")
 {
     /// <summary>표시용 주의 문구: 지운 뒤 멈춰 장치에 펌웨어가 없음</summary>
     public string? Warning => FlashEmpty ? "장치에 펌웨어 없음 · 다시 업데이트 필요" : null;
 
     public string TimeText => At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
     public string ResultText => Result switch { "ok" => "성공", "fail" => "실패", "cancel" => "취소", _ => Result };
+    /// <summary>결과 아이콘 (Segoe Fluent Icons): 색은 아이콘에만 쓰고 글자는 기본색</summary>
+    public string ResultIcon => Result switch { "ok" => "\uE73E", "fail" => "\uEA39", "cancel" => "\uE711", _ => "" };
     public string AgvText => AgvType is int t && AgvId is int i
         ? $"TYPE {t} · ID {i}" + (Eeprom == "checksum" ? " (체크섬 불일치)" : "")
         : Eeprom == "blank" ? "EEPROM 비어 있음" : "TYPE·ID 미확인";

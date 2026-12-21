@@ -19,6 +19,7 @@ public partial class MainWindow
 
     private const string AutoCheckKey = "UpdateAuto";
     private const string SkipKey = "UpdateSkip";
+    private const string LastCheckKey = "UpdateLastCheck";
 
     private UpdState _updState;
     private ReleaseInfo? _updRelease;
@@ -80,6 +81,8 @@ public partial class MainWindow
             _updLatest = r;
             _updError = null;
             _updCheckedAt = DateTime.Now;
+            _settings.Set(LastCheckKey, _updCheckedAt.Value.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+            _settings.Save();
             if (r == null || !Updater.IsNewer(r.Version))
             {
                 _updRelease = null;
@@ -298,7 +301,7 @@ public partial class MainWindow
                     Close();
                 }, primary: true));
             if (_updState is UpdState.None or UpdState.Available && !_updChecking)
-                row.Children.Add(Btn("지금 확인", () => _ = CheckForUpdateAsync(manual: true)));
+                row.Children.Add(Btn("지금 확인", () => _ = CheckForUpdateAsync(manual: true), primary: _updState == UpdState.None));
             if (_updLatest != null)
                 row.Children.Add(Btn("파일로 저장…", SaveLatestToFile));
             row.Children.Add(Btn("릴리스 페이지", () => Updater.OpenPage(Updater.ReleasesPage)));
@@ -363,9 +366,10 @@ public partial class MainWindow
         : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전 받아 둠 · 프로그램 닫을 때 교체"
         : _updState == UpdState.Available && _updRelease != null ? $"새 버전 {_updRelease.Version.ToString(3)} 있음"
         : _updError != null ? $"확인 실패: {_updError}"
-        : _updCheckedAt != null ? $"최신 버전 ({_updCheckedAt:HH:mm} 확인)"
+        : _updCheckedAt != null ? $"최신 버전 ({_updCheckedAt:MM-dd HH:mm} 확인)"
         : !Updater.CanSelfUpdate ? "로컬 빌드는 자동 업데이트 안 함"
-        : "아직 확인 안 함";
+        : _settings.Get(LastCheckKey, "") is { Length: > 0 } last ? $"이번 실행에서는 아직 확인 안 함 · 마지막 확인 {last}"
+        : "아직 확인 안 함 · 지금 확인 누르기";
 
     private static TextBlock Caption(string text, double top, double bottom)
     {

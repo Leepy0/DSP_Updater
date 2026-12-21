@@ -68,9 +68,9 @@ Shot "01-main"
 
 # 메뉴
 ClickEl (Find "파일(F)" $win); Shot "02-menu-file"
-HoverEl (Find "최근 파일" $AE::RootElement); Start-Sleep 1; Shot "03-menu-file-recent"; Key "{ESC}"; Key "{ESC}"
+HoverEl (Find "최근 파일(R)" $AE::RootElement); Start-Sleep 1; Shot "03-menu-file-recent"; Key "{ESC}"; Key "{ESC}"
 ClickEl (Find "설정(S)" $win); Shot "04-menu-settings"
-HoverEl (Find "화면 테마" $AE::RootElement); Start-Sleep 1; Shot "05-menu-theme"; Key "{ESC}"; Key "{ESC}"
+HoverEl (Find "화면 테마(T)" $AE::RootElement); Start-Sleep 1; Shot "05-menu-theme"; Key "{ESC}"; Key "{ESC}"
 ClickEl (Find "도구(T)" $win); Shot "06-menu-tools"; Key "{ESC}"
 ClickEl (Find "도움말(H)" $win); Shot "07-menu-help"; Key "{ESC}"
 
@@ -79,7 +79,7 @@ ClickEl ($win.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.
 Shot "08-port-list"; Key "{ESC}"
 
 # 고급 설정
-ClickEl (Find "설정(S)" $win); ClickEl (Find "고급 설정…" $AE::RootElement); Start-Sleep 1; Shot "09-advanced"; Key "{ESC}"
+ClickEl (Find "설정(S)" $win); ClickEl (Find "고급 설정(A)…" $AE::RootElement); Start-Sleep 1; Shot "09-advanced"; Key "{ESC}"
 
 # 정보 · 프로그램 업데이트
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "{F1}"; Start-Sleep 1; Shot "10-about"; Key "{ESC}"
@@ -128,9 +128,21 @@ $p.Refresh()
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "18-demo-port"
-Key "{F5}"; Start-Sleep 6; Shot "19-demo-running"
-$startCond = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "업데이트 시작 (F5)")
-for ($i = 0; $i -lt 90; $i++) { if ($win.FindFirst($TS::Descendants, $startCond)) { Write-Host "done after $i s"; break }; Start-Sleep 1 }
+# 처음 쓰는 펌웨어 파일: 지우기 전에 장치 TYPE·ID 확인 창이 뜸 → 캡처 후 '이 장치에 쓰기'
+function ConfirmFirstUse([string]$shot) {
+  $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "이 장치에 쓰기")
+  for ($i = 0; $i -lt 60; $i++) {
+    $e = $AE::RootElement.FindFirst($TS::Descendants, $c)
+    if ($e) { if ($shot) { Shot $shot }; ClickEl $e; Write-Host "first-use confirmed"; return }
+    Start-Sleep -Milliseconds 500
+  }
+  Write-Host "first-use dialog not shown"
+}
+$doneCond = New-Object System.Windows.Automation.OrCondition(
+  (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "다음 장치 업데이트 (F5)")),
+  (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "다시 시도 (F5)")))
+Key "{F5}"; ConfirmFirstUse "27-first-use-confirm"; Start-Sleep 2; Shot "19-demo-running"
+for ($i = 0; $i -lt 90; $i++) { if ($win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done after $i s"; break }; Start-Sleep 1 }
 Start-Sleep 2
 Shot "20-demo-done-agv"
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^l"; Start-Sleep 2; Shot "21-demo-log-agv"
@@ -153,8 +165,8 @@ $p.Refresh()
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "23-restart-history"
-Key "{F5}"
-for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $startCond)) { Write-Host "done2 after $i s"; break } }
+Key "{F5}"; ConfirmFirstUse ""
+for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done2 after $i s"; break } }
 Start-Sleep 2
 Shot "24-firmware-changed-separator"
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^t"; Start-Sleep 2; Shot "25-table-per-agv"

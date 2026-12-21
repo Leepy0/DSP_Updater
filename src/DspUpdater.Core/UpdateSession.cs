@@ -158,6 +158,22 @@ public sealed class UpdateSession
                                 EraseSectors);
     }
 
+    /// <summary>
+    /// 장치를 기다리기 전에 설정 · 로더를 미리 확인 (장치 전원을 켠 뒤에야 드러나지 않게).
+    /// 크리스탈 설정으로 안전 보율을 못 맞추면 InvalidOperationException, 로더 설정 블록이 없으면 InvalidDataException
+    /// </summary>
+    public void CheckSetup()
+    {
+        double lspclk = F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1e6;
+        var (_, _, err) = F2808.Brr(lspclk, _opt.SafeBaud);
+        if (Math.Abs(err) > 2.5)
+            throw new InvalidOperationException($"{_opt.SafeBaud} bps 설정 불가 (오차 {err:0.0}%) · 크리스탈 설정 확인");
+        if (_loaders.Stage1.WordAt(F2808.Stage1ConfigAddr) != F2808.Stage1ConfigMagic)
+            throw new InvalidDataException("1단 로더에 설정 블록(0xB800, 매직 0x5331) 없음 · firmware/stage1 재빌드 필요");
+        if (_loaders.Kernel.WordAt(F2808.KernelConfigAddr) != F2808.KernelConfigMagic)
+            throw new InvalidDataException("플래시 커널에 설정 블록(0x8000, 매직 0x4B31) 없음 · firmware/kernel 재빌드 필요");
+    }
+
     /// <summary>통신 끊김 · 무응답을 단계별 현장 문구로 (무엇 · 할 일)</summary>
     private (string What, string Fix) Friendly(UpdateStage stage) => stage switch
     {
@@ -188,10 +204,10 @@ public sealed class UpdateSession
             if (t > _opt.WaitDeviceSeconds)
             {
                 if (noise > 0)
-                    throw new LinkException("장치 응답 있으나 SCI 부트 모드 아님",
-                        "부트 점퍼 꽂고 장치 전원 재투입 후 다시 시도 · 앱 펌웨어가 이 포트로 데이터 송신 중일 수 있음");
+                    throw new LinkException("장치 응답 있으나 부트 모드 아님 (부트 점퍼 확인)",
+                        "부트 점퍼 꽂기 → 장치 전원 재투입 → 다시 시도(F5) · 앱 펌웨어가 이 포트로 데이터를 보내는 중일 수 있음");
                 throw new LinkException($"{_opt.WaitDeviceSeconds}초 동안 장치 응답 없음",
-                    "COM 포트 · 케이블 연결 · 장치 전원 확인 후 다시 시도");
+                    "① 부트 점퍼 꽂힘  ② 장치 전원 켜짐  ③ 케이블 · COM 포트 맞음 확인 → 다시 시도(F5)") { NoResponse = true };
             }
             _link.DiscardInput();
             _link.Write(new[] { (byte)'A' });
@@ -202,7 +218,7 @@ public sealed class UpdateSession
             string hint = noise >= 3
                 ? "장치 응답 있으나 부트 모드 아님 · 부트 점퍼 확인 후 전원 재투입"
                 : t >= 10
-                    ? "응답 없음 · COM 포트 · 케이블 · 전원 확인"
+                    ? "응답 없음 · 부트 점퍼 · 전원 · 케이블 · COM 포트 확인"
                     : "케이블 연결 · 부트 점퍼 확인 후 장치 전원 켜기";
             Report(0, $"{hint} (남은 {left}초)");
         }
@@ -449,6 +465,14 @@ public sealed class UpdateSession
             {
                 _dev.Erase(mask, _opt.EraseTimeoutMs, CancellationToken.None);
             }
+            catch (IOException io)
+            {
+                // USB-시리얼이 빠지면 커널 응답을 확인할 수 없음: 장치는 아직 지우는 중일 수 있으므로 바로 전원을 끄라고 하지 않음
+                Log(LogLevel.Error, $"섹터 {name} 지우는 중 COM 포트 끊김 ({io.Message})");
+                throw new LinkException("지우는 중 USB 변환기 분리 · 장치는 아직 지우는 중일 수 있음",
+                    $"{EraseHoldSeconds}초 동안 장치 전원 끄지 말 것 → 변환기 다시 꽂기 → 장치 전원 재투입 → 다시 시도(F5)", io.Message)
+                    { HoldPowerSeconds = EraseHoldSeconds };
+            }
             catch (LinkException le)
             {
                 Log(LogLevel.Error, $"섹터 {name} 지우기 응답 없음 ({le.Message}) · 커널 응답 기다림");
@@ -464,6 +488,9 @@ public sealed class UpdateSession
             Log(LogLevel.Info, $"섹터 {name} 지움 {t.Elapsed.TotalSeconds:0.00}초");
         }
     }
+
+    /// <summary>지우는 중 변환기가 빠졌을 때 전원을 끄지 말라고 할 시간 (섹터 지우기 최대 15초 + 여유)</summary>
+    public const int EraseHoldSeconds = 20;
 
     /// <summary>지우기 응답이 끊겼을 때: 장치가 아직 지우는 중일 수 있으므로 전원을 끄라고 하기 전에 커널이 돌아오는지 확인</summary>
     private bool WaitKernelAlive(char sector)
@@ -516,8 +543,9 @@ public sealed class UpdateSession
             uint expected = Crc.Crc32Words(r.Words);
             uint actual = _dev.Crc32(r.Address, (uint)r.Words.Length, 15000, ct);
             if (actual != expected)
-                throw new InvalidOperationException(
-                    $"검증 실패: 0x{r.Address:X6}부터 {r.Words.Length} 워드 CRC 불일치 (기대 0x{expected:X8}, 장치 0x{actual:X8}) · 다시 업데이트 필요");
+                throw new LinkException("쓴 내용 확인(CRC) 실패 · 장치 펌웨어 불완전",
+                    "케이블 · 부트 점퍼 그대로, 장치 전원 재투입 → 다시 시도(F5) · 2번 넘게 반복되면 설정 › 통신 속도 115,200 또는 USB 변환기 교체",
+                    $"검증 실패: 0x{r.Address:X6}부터 {r.Words.Length} 워드 CRC 불일치 (기대 0x{expected:X8}, 장치 0x{actual:X8})");
             Report((double)(i + 1) / regions.Count, $"CRC 검증 {i + 1}/{regions.Count}");
         }
         Log(LogLevel.Info, $"CRC 검증 통과 ({regions.Count}개 구간)");
@@ -532,7 +560,9 @@ public sealed class UpdateSession
         ushort[] entry = { _image.WordAt(F2808.EntryPoint)!.Value, _image.WordAt(F2808.EntryPoint + 1)!.Value };
         _dev.Program(F2808.EntryPoint, entry, 2000, CancellationToken.None);
         uint crc = _dev.Crc32(F2808.EntryPoint, 2, 2000, CancellationToken.None);
-        if (crc != Crc.Crc32Words(entry)) throw new InvalidOperationException("진입점 검증 실패 · 다시 업데이트 필요");
+        if (crc != Crc.Crc32Words(entry))
+            throw new LinkException("진입점 확인(CRC) 실패 · 장치 펌웨어 불완전",
+                "케이블 · 부트 점퍼 그대로, 장치 전원 재투입 → 다시 시도(F5)", $"진입점 CRC 불일치 (기대 0x{Crc.Crc32Words(entry):X8}, 장치 0x{crc:X8})");
         Report(1, "진입점 기록 완료");
     }
 
