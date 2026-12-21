@@ -25,8 +25,8 @@ public partial class MainWindow
     public sealed record ResultTableRow(DateTime At, string Result, int? AgvType, int? AgvId, string File, DateTime? FileTime,
                                         string Crc, string Path, int Count, string Match = "", string Detail = "")
     {
-        public string AtText => At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        public string FileTimeText => FileTime?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
+        public string AtText => At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        public string FileTimeText => FileTime?.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
     }
 
     private void OnShowTable(object sender, RoutedEventArgs e)
@@ -203,28 +203,28 @@ public partial class MainWindow
         {
             SaveColumns();
             grid.Columns.Clear();
+            // 960 폭 창에 가로 스크롤 없이 들어가게: 시각은 Segoe UI 숫자(같은 폭)로, CRC만 고정폭
             if (perAgv)
             {
-                grid.Columns.Add(Col("AGV TYPE", "AgvType", width: 96, right: true));
-                grid.Columns.Add(Col("AGV ID", "AgvId", width: 80, right: true));
+                grid.Columns.Add(Col("TYPE", "AgvType", width: 80, right: true));
+                grid.Columns.Add(Col("ID", "AgvId", width: 64, right: true));
                 grid.Columns.Add(Col("최근 .out 파일", "File"));
-                grid.Columns.Add(Col("CRC32", "Crc", width: 112, fixedWidth: true));
-                grid.Columns.Add(Col("지금 연 펌웨어와", "Match", width: 128));
-                grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 152, fixedWidth: true));
-                grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 168, fixedWidth: true));
+                grid.Columns.Add(Col("CRC32", "Crc", width: 120, fixedWidth: true));
+                grid.Columns.Add(Col("현재 파일과", "Match", width: 120));
+                grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 140));
                 grid.Columns.Add(Col("결과", "Result", width: 64));
-                grid.Columns.Add(Col("기간 내 횟수", "Count", width: 104, right: true));
+                grid.Columns.Add(Col("횟수", "Count", width: 64, right: true));
             }
             else
             {
-                grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 168, fixedWidth: true));
+                grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 140));
                 grid.Columns.Add(Col("결과", "Result", width: 64));
-                grid.Columns.Add(Col("AGV TYPE", "AgvType", width: 96, right: true));
-                grid.Columns.Add(Col("AGV ID", "AgvId", width: 80, right: true));
+                grid.Columns.Add(Col("TYPE", "AgvType", width: 80, right: true));
+                grid.Columns.Add(Col("ID", "AgvId", width: 64, right: true));
                 grid.Columns.Add(Col(".out 파일", "File"));
-                grid.Columns.Add(Col("CRC32", "Crc", width: 112, fixedWidth: true));
+                grid.Columns.Add(Col("CRC32", "Crc", width: 120, fixedWidth: true));
                 grid.Columns.Add(Col("실패 단계 · 내용", "Detail"));
-                grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 152, fixedWidth: true));
+                grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 120));
             }
             shownPerAgv = perAgv;
             RestoreColumns(perAgv);
