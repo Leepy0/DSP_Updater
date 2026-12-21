@@ -133,6 +133,8 @@ public partial class MainWindow
             {
                 Header = header, Binding = new Binding(path), SortMemberPath = sort ?? path,
                 Width = double.IsNaN(width) ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width),
+                // 남는 폭을 채우는 열(파일 이름 · 내용)이 좁은 창에서 사라지지 않게
+                MinWidth = double.IsNaN(width) ? 160 : 32,
             };
             var st = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
             st.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
@@ -207,7 +209,7 @@ public partial class MainWindow
                 grid.Columns.Add(Col("AGV ID", "AgvId", width: 80, right: true));
                 grid.Columns.Add(Col("최근 .out 파일", "File"));
                 grid.Columns.Add(Col("CRC32", "Crc", width: 112, fixedWidth: true));
-                grid.Columns.Add(Col("지금 연 펌웨어와", "Match", width: 136));
+                grid.Columns.Add(Col("지금 연 펌웨어와", "Match", width: 128));
                 grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 152, fixedWidth: true));
                 grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 168, fixedWidth: true));
                 grid.Columns.Add(Col("결과", "Result", width: 64));

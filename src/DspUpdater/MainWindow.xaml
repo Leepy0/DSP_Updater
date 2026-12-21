@@ -337,13 +337,13 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="결과 기록" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                        <TextBlock Text="결과 기록" Style="{StaticResource Caption}" VerticalAlignment="Center"
+                                   ToolTip="목록에서 Enter: 상세 로그 · Ctrl+C: 선택한 줄 복사" />
                         <Button Grid.Column="1" Style="{StaticResource LinkButton}" Click="OnShowTable" Content="표로 보기 (Ctrl+T)" />
                         <Button Grid.Column="2" Style="{StaticResource LinkButton}" Command="{x:Static ApplicationCommands.Find}" Content="상세 로그 (Ctrl+L)" />
                     </Grid>
                     <ListBox x:Name="LogList" Grid.Row="1" SelectionMode="Extended" BorderThickness="0" Background="Transparent" Padding="12,0,12,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="OnLogListKey"
-                             ToolTip="Enter: 상세 로그 · Ctrl+C: 선택 줄 복사"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              ItemTemplate="{StaticResource ResultRowTemplate}" />
                     <TextBlock x:Name="LogEmpty" Grid.Row="1" Margin="16,4,16,0" Style="{StaticResource Caption}" IsHitTestVisible="False"
