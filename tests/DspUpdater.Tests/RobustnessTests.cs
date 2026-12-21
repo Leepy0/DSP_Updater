@@ -196,6 +196,8 @@ public class LinkFaultTests
         var s = new UpdateSession(new SilentLink(), loaders, TestImages.App(0x100), new UpdateOptions { WaitDeviceSeconds = 1 });
         var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
         Assert.Contains("응답 없음", ex.Message);
+        Assert.Contains("부트 점퍼", ex.Fix);
+        Assert.True(ex.NoResponse);
         Assert.False(s.FlashTouched);
     }
 
@@ -205,7 +207,34 @@ public class LinkFaultTests
         LoaderSet loaders = TestImages.Loaders();
         var s = new UpdateSession(new SilentLink { Reply = 0x00 }, loaders, TestImages.App(0x100), new UpdateOptions { WaitDeviceSeconds = 1 });
         var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
-        Assert.Contains("SCI 부트 모드 아님", ex.Message);
+        Assert.Contains("부트 모드 아님", ex.Message);
+        Assert.False(ex.NoResponse);     // 연속 작업에서도 '대기 종료'로 숨기지 않음
+    }
+
+    [Fact]
+    public void ConverterPulledDuringErase_SaysKeepPowerOn()
+    {
+        // 지우기 명령에서 변환기가 빠지는 시점을 찾음 (명령 수는 이미지 · 로더에 따라 달라짐)
+        for (int n = 1; n < 200; n++)
+        {
+            var (dev, s, _) = Sim.Make(new UpdateOptions());
+            dev.UnplugAfterCommands = n;
+            Exception? ex = Record.Exception(() => s.Run(CancellationToken.None));
+            if (ex == null) break;
+            if (s.Stage != UpdateStage.Erase || !s.FlashTouched) continue;
+            var le = Assert.IsType<LinkException>(ex);
+            Assert.Equal(UpdateSession.EraseHoldSeconds, le.HoldPowerSeconds);
+            Assert.Contains("전원 끄지 말 것", le.Fix);
+            return;
+        }
+        Assert.Fail("지우기 중 분리 시점을 찾지 못함");
+    }
+
+    [Fact]
+    public void CheckSetup_PassesWithBuiltInLoaders()
+    {
+        var (_, s, _) = Sim.Make(new UpdateOptions());
+        s.CheckSetup();
     }
 
     [Fact]

@@ -58,6 +58,12 @@ public sealed class LinkException(string message, string? fix = null, string? de
 
     /// <summary>기록용 원문 (화면에는 Message · Fix만)</summary>
     public string? Detail { get; } = detail;
+
+    /// <summary>장치가 아직 플래시를 지우는 중일 수 있어 전원을 끄면 안 되는 시간(초). 0이면 바로 꺼도 됨</summary>
+    public int HoldPowerSeconds { get; init; }
+
+    /// <summary>장치 대기 중 아무 응답도 없었음 (연속 작업에서 '대기 종료'로 처리)</summary>
+    public bool NoResponse { get; init; }
 }
 
 /// <summary>프레임 만들기 · 읽기 (docs/protocol.md)</summary>

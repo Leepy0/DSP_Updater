@@ -4,12 +4,9 @@
              ThemeMode="System"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <!-- 간격 토큰 (4의 배수) -->
-        <Thickness x:Key="PagePadding">16</Thickness>
-        <Thickness x:Key="CardPadding">16</Thickness>
+        <!-- 간격 토큰 (4의 배수). 가장자리 여백은 창 · 패널 모두 16, 대화상자 안쪽만 24 -->
+        <Thickness x:Key="PanePadding">16</Thickness>
         <Thickness x:Key="LabelGap">0,0,0,4</Thickness>
-        <Thickness x:Key="FieldGap">0,0,0,12</Thickness>
-        <CornerRadius x:Key="CardRadius">8</CornerRadius>
 
         <!-- 글자 크기 5단계: 12 / 14 / 18 / 20 / 28 -->
         <Style x:Key="Caption" TargetType="TextBlock">
@@ -20,11 +17,6 @@
         <Style x:Key="Body" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,12" />
         </Style>
         <Style x:Key="Subtitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="18" />
@@ -44,12 +36,6 @@
             <Setter Property="FontSize" Value="12" />
         </Style>
 
-        <!-- 카드: 테두리 대신 배경 차이 -->
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
-            <Setter Property="Padding" Value="{StaticResource CardPadding}" />
-        </Style>
 
         <!-- 아이콘 글꼴 (Segoe Fluent Icons, Win10은 MDL2) -->
         <Style x:Key="Icon" TargetType="TextBlock">
@@ -101,15 +87,18 @@
                 <Grid x:Name="Line">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="88" />
-                        <ColumnDefinition Width="56" />
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="48" />
                         <ColumnDefinition Width="140" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding Entry.TimeText}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <TextBlock x:Name="Res" Grid.Column="1" Text="{Binding Entry.ResultText}" FontSize="12" FontWeight="SemiBold"
+                    <!-- 상태색은 아이콘에만, 글자는 기본색 (밝은 테마 12px에서도 읽히게) -->
+                    <TextBlock x:Name="ResIcon" Grid.Column="1" Text="{Binding Entry.ResultIcon}" Style="{StaticResource Icon}" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <TextBlock Grid.Column="2" Text="{Binding Entry.AgvText}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="3" Text="{Binding Entry.FileText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                    <TextBlock Grid.Column="2" Text="{Binding Entry.ResultText}" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="3" Text="{Binding Entry.AgvText}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="4" Text="{Binding Entry.FileText}" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Entry.File}" />
                 </Grid>
             </Grid>
@@ -119,16 +108,16 @@
                     <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Entry.Result}" Value="ok">
-                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Entry.Result}" Value="fail">
-                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Entry.Result}" Value="cancel">
-                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Entry.FlashEmpty}" Value="True">
-                    <Setter TargetName="Res" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                     <Setter TargetName="Line" Property="ToolTip" Value="{Binding Entry.Warning}" />
                 </DataTrigger>
             </DataTemplate.Triggers>

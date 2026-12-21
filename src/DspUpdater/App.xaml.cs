@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace DspUpdater;
 
@@ -10,9 +13,17 @@ public partial class App : Application
     /// <summary>Windows 로그오프 · 종료 중 (닫을 때 프로그램 교체를 하지 않음)</summary>
     public static bool IsSessionEnding { get; private set; }
 
+    /// <summary>설정한 화면 테마 (System · Light · Dark)</summary>
+    public static string ThemeName { get; set; } = "System";
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // 모든 창(코드로 만드는 표 · 기록 · 정보 · 확인 창 포함)의 제목 표시줄을 테마에 맞춤
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) =>
+        {
+            if (s is Window w) ApplyTitleBar(w);
+        }));
         DispatcherUnhandledException += OnUnhandledException;
         // 작업 스레드 · 포트 내부 스레드 예외: 프로세스가 끝나더라도 원인은 남김
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
@@ -25,6 +36,43 @@ public partial class App : Application
             a.SetObserved();
         };
     }
+
+    /// <summary>어두운 테마인지 (시스템 따름이면 Windows 앱 모드 설정)</summary>
+    public static bool IsDark
+    {
+        get
+        {
+            if (ThemeName == "Dark") return true;
+            if (ThemeName == "Light") return false;
+            try
+            {
+                using RegistryKey? k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+                return k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>제목 표시줄 밝기 (DWMWA_USE_IMMERSIVE_DARK_MODE = 20, Windows 10 20H1+ · 11)</summary>
+    public static void ApplyTitleBar(Window w)
+    {
+        IntPtr hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        int dark = IsDark ? 1 : 0;
+        try
+        {
+            DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
