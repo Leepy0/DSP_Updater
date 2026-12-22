@@ -6,7 +6,7 @@ public sealed record FirmwareFile(string Path, DateTime Created, DateTime Writte
     public string Name => System.IO.Path.GetFileName(Path);
 }
 
-/// <summary>펌웨어 폴더의 .out 목록 (하위 폴더 제외, 생성시간 내림차순)</summary>
+/// <summary>펌웨어 폴더의 .out 목록 (하위 폴더 제외, 수정시간 내림차순)</summary>
 public static class FirmwareFolder
 {
     public const string Extension = ".out";
@@ -17,10 +17,10 @@ public static class FirmwareFolder
             .EnumerateFiles("*" + Extension, new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = false })
             .Select(f => new FirmwareFile(f.FullName, f.CreationTime, f.LastWriteTime)));
 
-    /// <summary>생성시간 내림차순. 같으면 수정시간 내림차순, 그다음 이름순</summary>
+    /// <summary>수정시간 내림차순. 같으면 생성시간 내림차순, 그다음 이름순</summary>
     public static IReadOnlyList<FirmwareFile> Sort(IEnumerable<FirmwareFile> files) =>
-        files.OrderByDescending(f => f.Created)
-             .ThenByDescending(f => f.Written)
+        files.OrderByDescending(f => f.Written)
+             .ThenByDescending(f => f.Created)
              .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
              .ToList();
 }

@@ -183,16 +183,16 @@ $p.Kill()
 Remove-Item Env:DSPU_DEMO
 Remove-Item Env:DSPU_DEMO_AGV -ErrorAction SilentlyContinue
 
-# 펌웨어 폴더: 켤 때 .out 목록(생성시간 내림차순) → 목록에서 다른 파일 선택 → 새로 고침 → 없는 폴더
+# 펌웨어 폴더: 켤 때 .out 목록(수정시간 내림차순) → 목록에서 다른 파일 선택 → 새로 고침 → 없는 폴더
 $fw = Join-Path (Split-Path $Out) "firmware"
 New-Item -ItemType Directory -Force $fw | Out-Null
-# 이름순 · 수정시간순과 생성시간순이 서로 다르게
+# 이름순 · 생성시간순과 수정시간순이 서로 다르게
 $names = 'agv181_v2.3.out', 'agv181_v2.1.out', 'agv181_v2.4.out', 'agv83_v1.9.out', 'agv181_v2.2.out', 'agv83_v1.8.out', 'agv83_v1.7.out', 'agv181_v2.0.out'
 for ($i = 0; $i -lt $names.Count; $i++) {
   $f = Join-Path $fw $names[$i]
   python tools/make_sample_out.py $f $i
-  (Get-Item $f).CreationTime = (Get-Date).AddDays(-$i).AddMinutes(-7)
-  (Get-Item $f).LastWriteTime = (Get-Date).AddDays($i - 20)
+  (Get-Item $f).CreationTime = (Get-Date).AddDays($i - 20)
+  (Get-Item $f).LastWriteTime = (Get-Date).AddDays(-$i).AddMinutes(-7)
 }
 function StartWith([string]$folder, [string]$last) {
   @{ LastFile = $last; Recent = $last; FirmwareFolder = $folder; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
@@ -207,6 +207,7 @@ StartWith $fw (Join-Path $fw $names[1]); Shot "28-folder-list"
 ClickEl (Find $names[2] $win); Start-Sleep 1; Shot "29-folder-pick"
 Remove-Item (Join-Path $fw $names[3])
 Copy-Item (Join-Path $fw $names[0]) (Join-Path $fw "agv181_v2.5.out")
+(Get-Item (Join-Path $fw "agv181_v2.5.out")).LastWriteTime = Get-Date
 ClickEl (Find "폴더 새로 고침" $win); Start-Sleep 1; Shot "30-folder-refresh"
 $p.Kill(); Start-Sleep 2
 StartWith "C:\fw\none" ""; Shot "31-folder-missing"

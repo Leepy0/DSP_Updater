@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace DspUpdater;
 
-/// <summary>펌웨어 폴더: 한 번 선택해 두면 켤 때마다 그 폴더의 .out 목록을 생성시간 내림차순으로 보여 줌</summary>
+/// <summary>펌웨어 폴더: 한 번 선택해 두면 켤 때마다 그 폴더의 .out 목록을 수정시간 내림차순으로 보여 줌</summary>
 public partial class MainWindow
 {
     private const int FolderListMax = 50;
@@ -122,16 +122,16 @@ public partial class MainWindow
     }
 }
 
-/// <summary>폴더 목록 한 줄: 이름 · 생성시간 · 지금 열린 파일인지</summary>
+/// <summary>폴더 목록 한 줄: 이름 · 수정시간 · 지금 열린 파일인지</summary>
 public sealed class FolderItem(FirmwareFile file) : INotifyPropertyChanged
 {
     private bool _isCurrent;
 
     public string Path => file.Path;
     public string Name => file.Name;
-    public string When => file.Created.ToString(file.Created.Year == DateTime.Now.Year ? "MM-dd HH:mm" : "yyyy-MM-dd");
-    public string Tip => $"{file.Path}\n생성 {file.Created:yyyy-MM-dd HH:mm:ss}\n수정 {file.Written:yyyy-MM-dd HH:mm:ss}";
-    public string AccessibleName => $"{Name}, 생성 {When}{(IsCurrent ? ", 선택됨" : "")}";
+    public string When => file.Written.ToString(file.Written.Year == DateTime.Now.Year ? "MM-dd HH:mm" : "yyyy-MM-dd");
+    public string Tip => $"{file.Path}\n수정 {file.Written:yyyy-MM-dd HH:mm:ss}\n생성 {file.Created:yyyy-MM-dd HH:mm:ss}";
+    public string AccessibleName => $"{Name}, 수정 {When}{(IsCurrent ? ", 선택됨" : "")}";
 
     public bool IsCurrent
     {
