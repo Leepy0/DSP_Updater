@@ -88,7 +88,7 @@ ClickEl (Find "설정(S)" $win); ClickEl (Find "고급 설정(A)…" $AE::RootEl
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 ClickEl (Find "app_2808_v1.out" $win); Shot "11-notice-missing-file"
 
-# 업데이트 시작: 장치 대기 → 10초 뒤 원인 안내 → 60초 뒤 실패
+# 업데이트 시작: 장치 대기 → 3초 뒤 할 일 안내 → 60초 뒤 실패
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $t0 = Get-Date
 Key "{F5}"; Start-Sleep 3; Shot "12-waiting-device"

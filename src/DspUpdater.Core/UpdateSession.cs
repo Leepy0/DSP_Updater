@@ -29,7 +29,7 @@ public sealed record UpdateOptions
     /// <summary>false면 이미지가 쓰는 섹터만 지움</summary>
     public bool EraseAll { get; init; } = true;
 
-    /// <summary>장치 전원을 켜기를 기다리는 시간</summary>
+    /// <summary>장치 응답을 기다리는 시간</summary>
     public int WaitDeviceSeconds { get; init; } = 60;
 
     public int EraseTimeoutMs { get; init; } = 20000;
@@ -166,7 +166,7 @@ public sealed class UpdateSession
     }
 
     /// <summary>
-    /// 장치를 기다리기 전에 설정 · 로더를 미리 확인 (장치 전원을 켠 뒤에야 드러나지 않게).
+    /// 장치를 기다리기 전에 설정 · 로더를 미리 확인 (응답을 기다린 뒤에야 드러나지 않게).
     /// 크리스탈 설정으로 안전 보율을 못 맞추면 InvalidOperationException, 로더 설정 블록이 없으면 InvalidDataException
     /// </summary>
     public void CheckSetup()
@@ -214,18 +214,17 @@ public sealed class UpdateSession
                     throw new LinkException("응답은 있으나 부트 모드 아님",
                         "업데이트용 케이블인지 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
                 throw new LinkException($"{_opt.WaitDeviceSeconds}초 동안 장치 응답 없음",
-                    "케이블, 장치 전원, COM 포트 확인 후 다시 시도(F5)") { NoResponse = true };
+                    "케이블과 COM 포트 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)") { NoResponse = true };
             }
             _link.DiscardInput();
             _link.Write(new[] { (byte)'A' });
             int b = _link.ReadByte(150);
             if (b == 'A') break;
             if (b >= 0) noise++;
-            int left = (int)Math.Ceiling(_opt.WaitDeviceSeconds - t);
             string hint = noise >= 3
                 ? "부트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
-                : t >= 10
-                    ? "응답 없음, 케이블과 장치 전원과 COM 포트 확인"
+                : t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
+                    ? "응답 없으면 케이블 꽂은 채 장치 전원 껐다 켜기"
                     : "장치 응답 기다리는 중";
             Report(0, hint);
         }
