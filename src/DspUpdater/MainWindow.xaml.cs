@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     // 메뉴에서 바꾸는 설정
     private int _baud;
     private int _romBaud;
+    private bool _romStepwise;      // 1단 로더 묶음 전송이 실패한 적 있음 → 프로그램을 켜 둔 동안 한 바이트씩 확인
     private double _oscMHz;
     private bool _eraseAll;
     private bool _autoNext;
@@ -605,6 +606,7 @@ public partial class MainWindow : Window
     {
         TargetBaud = _baud,
         RomBaud = _romBaud,
+        RomEchoWindow = _romStepwise ? 1 : 32,
         OscMHz = _oscMHz,
         EraseAll = _eraseAll,
     };
@@ -794,6 +796,11 @@ public partial class MainWindow : Window
                                        or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
         {
             bool touched = _session?.FlashTouched == true;
+            if (_session?.Stage == UpdateStage.LoadStage1 && !_romStepwise)
+            {
+                _romStepwise = true;
+                AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송");
+            }
             // 다음 장치 자동 대기 중 시간 초과 · 변환기 분리: 실패가 아니라 대기 종료
             // 응답이 있었던 경우(부트 점퍼 누락 등)는 숨기지 않고 실패로 알림
             bool waitingTimeout = auto && ex is LinkException { NoResponse: true } or IOException && _session?.Stage == UpdateStage.WaitDevice && !touched;

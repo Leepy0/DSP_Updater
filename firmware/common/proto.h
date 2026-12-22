@@ -31,6 +31,18 @@
 #define RESP_MAX         16                         /* handler 응답 바이트 상한 (status 포함) */
 #define MAX_PAYLOAD      (4 + 2 * MAX_DATA_WORDS)   /* 바이트 */
 
+/*
+ * 커널 전용 (build.sh가 커널을 빌드할 때 정의): 수신 링 버퍼.
+ * 플래시에 쓰는 동안 들어오는 다음 블록을 RX 인터럽트가 링에 모음. PC는 응답을 기다리지 않고 최대 4블록을 이어 보냄
+ *   처리 중 1블록(g_frame) + 링에 3블록(3 x 1036바이트) < 링 크기
+ */
+#ifdef DSPU_RX_RING
+#define RX_RING_SIZE     4096                       /* 2의 거듭제곱, 바이트당 1워드 (kernel.cmd rx_ring) */
+#define RESP_KEEP        8                          /* 보관하는 최근 응답 수: 재전송된 seq를 다시 실행하지 않게, PC 창(4)보다 커야 함 */
+#else
+#define RESP_KEEP        1
+#endif
+
 /* 받은 프레임: payload는 2바이트씩 워드로 묶어 둠 (하위 바이트 먼저) */
 typedef struct {
     Uint16 cmd;
@@ -52,6 +64,9 @@ void   sci_init_fifo(void);
 void   sci_put(Uint16 b);
 void   sci_drain(void);
 int    sci_get(Uint32 timeout_cycles);      /* -1 = 시간 초과 */
+#ifdef DSPU_RX_RING
+void   sci_pump(void);                      /* RX FIFO → 링. 인터럽트가 꺼진 상태(또는 ISR 안)에서만 부름 */
+#endif
 void   sci_set_brr(Uint16 brr);
 Uint16 sci_get_brr(void);
 
