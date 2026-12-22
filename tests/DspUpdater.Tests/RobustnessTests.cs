@@ -202,6 +202,32 @@ public class LinkFaultTests
     }
 
     [Fact]
+    public void NoWaitLimit_WaitsUntilCancelled()
+    {
+        // 장치 응답 없음 · 부트 모드 아닌 응답 모두 스스로 끝내지 않고 취소로만 끝남
+        foreach (int? reply in new int?[] { null, 0x00 })
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
+            var s = new UpdateSession(new SilentLink { Reply = reply }, TestImages.Loaders(), TestImages.App(0x100), new UpdateOptions { WaitDeviceSeconds = null });
+            Assert.Throws<OperationCanceledException>(() => s.Run(cts.Token));
+            Assert.Equal(UpdateStage.WaitDevice, s.Stage);
+            Assert.False(s.FlashTouched);
+        }
+    }
+
+    [Fact]
+    public void NoWaitLimit_LateDevice_Updates_AndElapsedExcludesWait()
+    {
+        var (dev, _, img) = Sim.Make(new UpdateOptions());
+        var link = new LateLink(dev, TimeSpan.FromSeconds(2));
+        var s = new UpdateSession(link, TestImages.Loaders(), img, new UpdateOptions { WaitDeviceSeconds = null });
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = s.Run(CancellationToken.None);
+        Assert.True(s.ExcludedWait.TotalSeconds >= 1.9, $"대기 {s.ExcludedWait}");
+        Assert.True(r.Elapsed <= sw.Elapsed - s.ExcludedWait, $"소요 {r.Elapsed}, 전체 {sw.Elapsed}");
+    }
+
+    [Fact]
     public void NoiseInsteadOfBootEcho_SaysNotBootMode()
     {
         LoaderSet loaders = TestImages.Loaders();
@@ -246,6 +272,25 @@ public class LinkFaultTests
         Assert.Equal("로더 보내는 중 통신 끊김", ex.Message);
         Assert.Contains("0x02", ex.Detail);
         Assert.False(s.FlashTouched);
+    }
+
+    /// <summary>정한 시간 뒤에 전원이 켜지는 장치</summary>
+    private sealed class LateLink(ISerialLink dev, TimeSpan delay) : ISerialLink
+    {
+        private readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
+        private bool On => _sw.Elapsed >= delay;
+        public int BaudRate => dev.BaudRate;
+        public void SetBaud(int baud) => dev.SetBaud(baud);
+        public void DiscardInput() => dev.DiscardInput();
+        public void Drain() => dev.Drain();
+        public void Write(ReadOnlySpan<byte> data) { if (On) dev.Write(data); }
+        public int ReadByte(int timeoutMs)
+        {
+            if (On) return dev.ReadByte(timeoutMs);
+            Thread.Sleep(20);
+            return -1;
+        }
+        public void Dispose() => dev.Dispose();
     }
 
     private sealed class SilentLink : ISerialLink
