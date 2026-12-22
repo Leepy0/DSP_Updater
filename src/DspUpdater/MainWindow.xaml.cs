@@ -1055,7 +1055,7 @@ public partial class MainWindow : Window
         TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
 
         if (_image == null)
-            SetState(IcoOpen, "펌웨어 .out 파일 선택", (FirmwareDir.Length > 0 ? "왼쪽 폴더 목록 또는 아래 버튼(Ctrl+O)에서 선택" : "아래 버튼(Ctrl+O) 또는 최근 파일에서 선택") + " · .out 파일이나 CCS 프로젝트 폴더를 창에 끌어다 놓기 가능", null);
+            SetState(IcoOpen, "펌웨어 .out 파일 선택", "아래 버튼(Ctrl+O) 또는 최근 파일에서 선택 · .out 파일이나 CCS 프로젝트 폴더를 창에 끌어다 놓기 가능", null);
         else if (!_imageOk)
             SetState(IcoError, "사용 불가 파일", "왼쪽 검사 결과 확인", "SystemFillColorCriticalBrush");
         else if (PortBox.SelectedItem == null && _lostPort != null)

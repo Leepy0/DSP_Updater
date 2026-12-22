@@ -50,7 +50,7 @@ public partial class MainWindow
     private async Task RefreshFolderAsync()
     {
         string dir = FirmwareDir;
-        FolderPath.Text = dir.Length > 0 ? dir : "한 번 선택해 두면 켤 때마다 .out 목록 표시";
+        FolderPath.Text = dir.Length > 0 ? dir : "선택한 폴더의 .out 목록 표시";
         FolderPath.ToolTip = dir.Length > 0 ? dir : null;
         FolderButton.Content = dir.Length > 0 ? "폴더 변경…" : "폴더 선택…";
         FolderRefresh.Visibility = dir.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -72,11 +72,11 @@ public partial class MainWindow
         }
         catch (DirectoryNotFoundException)
         {
-            error = "폴더 없음 · 이동 또는 삭제됐거나 USB · 네트워크 드라이브 연결 안 됨 · 연결 후 새로 고침 또는 폴더 변경";
+            error = "폴더 없음, 드라이브 연결 확인 또는 폴더 변경";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or ArgumentException)
         {
-            error = "폴더를 읽을 수 없음 · 드라이브 연결과 접근 권한 확인 후 새로 고침";
+            error = "폴더를 읽을 수 없음, 드라이브 연결과 권한 확인";
         }
         if (gen != _folderGen) return;
         _folderLoading = null;
@@ -89,8 +89,8 @@ public partial class MainWindow
             MarkCurrentInFolder();
         }
         ShowFolderNote(error.Length > 0 ? error
-            : files.Count == 0 ? "이 폴더에 .out 파일 없음 (하위 폴더는 보지 않음) · 파일을 넣거나 폴더 변경"
-            : files.Count > FolderListMax ? $"전체 {files.Count}개 중 최신 {FolderListMax}개 표시 · 나머지는 위 열기 버튼으로 선택"
+            : files.Count == 0 ? "폴더에 .out 없음, 하위 폴더 제외"
+            : files.Count > FolderListMax ? $"{files.Count}개 중 최신 {FolderListMax}개만 표시"
             : "");
     }
 
@@ -114,7 +114,7 @@ public partial class MainWindow
         if (_running || sender is not FrameworkElement { Tag: string path }) return;
         if (!File.Exists(path))
         {
-            ShowNotice("파일 없음", path, "이동 또는 삭제됨 · 폴더 목록 다시 읽음");
+            ShowNotice("파일 없음", path, "옮겼거나 삭제된 파일, 폴더 목록 다시 읽음");
             _ = RefreshFolderAsync();
             return;
         }
@@ -130,7 +130,7 @@ public sealed class FolderItem(FirmwareFile file) : INotifyPropertyChanged
     public string Path => file.Path;
     public string Name => file.Name;
     public string When => file.Created.ToString(file.Created.Year == DateTime.Now.Year ? "MM-dd HH:mm" : "yyyy-MM-dd");
-    public string Tip => $"{file.Path}\n생성 {file.Created:yyyy-MM-dd HH:mm:ss} · 수정 {file.Written:yyyy-MM-dd HH:mm:ss}";
+    public string Tip => $"{file.Path}\n생성 {file.Created:yyyy-MM-dd HH:mm:ss}\n수정 {file.Written:yyyy-MM-dd HH:mm:ss}";
     public string AccessibleName => $"{Name}, 생성 {When}{(IsCurrent ? ", 선택됨" : "")}";
 
     public bool IsCurrent

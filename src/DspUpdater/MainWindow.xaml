@@ -193,13 +193,13 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="폴더 목록 (생성시간순)" Style="{StaticResource Caption}" />
+                                <TextBlock Text="폴더 목록, 생성시간순" Style="{StaticResource Caption}" />
                                 <TextBlock x:Name="FolderPath" Style="{StaticResource Caption}" Margin="0,4,0,0" MaxHeight="32" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <Button x:Name="FolderButton" Grid.Column="1" Content="폴더 선택…" MinHeight="40" Padding="12,8" Margin="8,0,0,0" VerticalAlignment="Top"
-                                    Click="OnChooseFolder" ToolTip="목록으로 볼 펌웨어 폴더 선택 (Ctrl+Shift+O)" />
+                                    Click="OnChooseFolder" ToolTip="펌웨어 폴더 선택 (Ctrl+Shift+O)" />
                             <Button x:Name="FolderRefresh" Grid.Column="2" Width="40" MinHeight="40" Margin="8,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"
-                                    Click="OnRefreshFolder" AutomationProperties.Name="폴더 새로 고침" ToolTip="폴더 새로 고침 · 이 창으로 돌아오면 자동 갱신">
+                                    Click="OnRefreshFolder" AutomationProperties.Name="폴더 새로 고침" ToolTip="폴더 새로 고침">
                                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
                             </Button>
                         </Grid>
