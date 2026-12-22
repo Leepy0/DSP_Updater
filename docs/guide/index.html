@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSP Updater 사용법</title>
+<meta name="description" content="DSP Updater 설치와 펌웨어 업데이트 순서, 14.5초 영상과 그림">
+<meta property="og:title" content="DSP Updater 사용법"><meta property="og:image" content="https://leepy0.github.io/DSP_Updater/poster.jpg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1220);--ink:light-dark(#101418,#f2f5fa);--line:light-dark(#c9d3e2,#2b3750)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;overflow-x:clip}
+header{background:#1257c0}
+video{display:block;width:100%;max-width:max(320px,calc((100vh - 130px)*16/9));aspect-ratio:16/9;margin:auto;background:#1257c0}
+.get{background:#0b3f91;color:#fff}
+.get>div,main{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+.get>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding-block:20px}
+h1{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.1;font-weight:800}
+.get a{display:inline-flex;align-items:center;gap:12px;min-height:60px;padding:10px 26px;border-radius:10px;background:#ffc814;color:#101418;font-size:22px;font-weight:800;text-decoration:none}
+.get a:hover{background:#ffd64d}
+a:focus-visible,video:focus-visible{outline:4px solid #fff;outline-offset:3px}
+h2{margin:44px 0 16px;font-size:30px;line-height:1.15;font-weight:800}
+ol,ul{list-style:none;margin:0;padding:0;display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+img{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:10px;border:1px solid var(--line)}
+main{padding-bottom:56px}
+small{display:block;margin-top:20px;font-size:14px;opacity:.75}
+@media(min-width:900px){.four{grid-template-columns:repeat(4,minmax(0,1fr))}.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){ol,ul{grid-template-columns:minmax(0,1fr)}.get a{width:100%;justify-content:center}}
+</style></head><body>
+<header><video id="v" src="guide.mp4" poster="poster.jpg" muted loop playsinline controls preload="auto" aria-label="사용법 강의 영상, 14.5초"></video></header>
+<div class="get"><div><h1>DSP Updater 사용법</h1>
+<a href="https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe" target="_blank" rel="noopener"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3v13M7 11l6 6 6-6M4 23h18"/></svg>최신 버전 받기</a></div></div>
+<main>
+<h2>설치</h2>
+<ol class="four">
+<li><img src="install-1.webp" width="1200" height="900" alt="받은 파일 DspUpdater.exe 열기"></li>
+<li><img src="install-2.webp" width="1200" height="900" alt="Windows의 PC 보호 창이 뜨면 추가 정보 누르기"></li>
+<li><img src="install-3.webp" width="1200" height="900" alt="앱 이름 DspUpdater.exe 확인 후 실행 누르기"></li>
+<li><img src="install-4.webp" width="1200" height="900" alt="처음 한 번 폴더 선택 버튼으로 펌웨어 폴더 선택"></li>
+</ol>
+<h2>업데이트</h2>
+<ol class="three">
+<li><img src="step-1.webp" width="1200" height="900" alt="1. 장치 전원 끈 상태에서 RS232 단자에 케이블 연결"></li>
+<li><img src="step-2.webp" width="1200" height="900" alt="2. 장치 전원 켜기"></li>
+<li><img src="step-3.webp" width="1200" height="900" alt="3. 폴더 목록에서 펌웨어 .out 파일 선택"></li>
+<li><img src="step-4.webp" width="1200" height="900" alt="4. 업데이트 시작 버튼 또는 F5"></li>
+<li><img src="step-5.webp" width="1200" height="900" alt="5. 처음 쓰는 펌웨어면 TYPE 확인 후 이 장치에 쓰기"></li>
+<li><img src="step-6.webp" width="1200" height="900" alt="6. 진행 중 전원 끄지 말 것, 케이블 빼지 말 것"></li>
+<li><img src="step-7.webp" width="1200" height="900" alt="7. 완료되면 케이블 빼고 전원 다시 켜기"></li>
+<li><img src="tip-chain.webp" width="1200" height="900" alt="여러 대는 연속 작업 켜기"></li>
+<li><img src="tip-retry.webp" width="1200" height="900" alt="실패하면 전원 껐다 켜고 다시 시도"></li>
+</ol>
+<small>예시 그림, 장치 모양과 단자 위치는 실제와 다를 수 있음</small>
+</main>
+<script>{const v=document.getElementById('v');if(!matchMedia('(prefers-reduced-motion:reduce)').matches)v.play().catch(()=>{})}</script>
+</body></html>
