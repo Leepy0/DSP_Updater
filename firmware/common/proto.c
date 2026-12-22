@@ -9,6 +9,16 @@ static Frame g_frame;
 Uint32 g_go_addr;
 Uint16 g_new_brr;
 
+/* 최근 응답 보관 (같은 seq 재전송용). 유효 여부는 proto_loop의 kept로 셈 */
+static Uint16 g_resp[RESP_KEEP][RESP_MAX + 8];
+static Uint16 g_resp_len[RESP_KEEP], g_resp_seq[RESP_KEEP];
+
+#ifdef DSPU_RX_RING
+#pragma DATA_SECTION(g_ring, "rx_ring")
+static Uint16 g_ring[RX_RING_SIZE];
+static volatile Uint16 g_head, g_tail;      /* head = 쓰는 쪽(sci_pump), tail = 읽는 쪽(sci_get) */
+#endif
+
 /* ───────────── 타이머 ───────────── */
 
 void timer_init(void)
@@ -36,11 +46,20 @@ void sci_init_fifo(void)
     SciaRegs.SCIFFTX.all = 0xE040;          /* SCIRST, FIFO 사용, TX FIFO 리셋 해제 */
     SciaRegs.SCIFFRX.all = 0x0041;          /* RX FIFO 리셋 */
     SciaRegs.SCIFFRX.all = 0x6041;          /* 리셋 해제, 오버플로 플래그 지움 */
+#ifdef DSPU_RX_RING
+    g_head = 0;
+    g_tail = 0;
+#endif
 }
 
 void sci_put(Uint16 b)
 {
-    while (SciaRegs.SCIFFTX.bit.TXFFST >= 15) { }
+    while (SciaRegs.SCIFFTX.bit.TXFFST >= 15)
+    {
+#ifdef DSPU_RX_RING
+        sci_pump();                         /* 보내기를 기다리는 동안에도 다음 블록을 받음 */
+#endif
+    }
     SciaRegs.SCITXBUF = b & 0xFF;
 }
 
@@ -60,6 +79,43 @@ static void sci_recover(void)
     SciaRegs.SCIFFRX.bit.RXFFOVRCLR = 1;
 }
 
+#ifdef DSPU_RX_RING
+
+void sci_pump(void)
+{
+    Uint16 next, b;
+    if (SciaRegs.SCIRXST.bit.RXERROR || SciaRegs.SCIFFRX.bit.RXFFOVF)
+        sci_recover();
+    while (SciaRegs.SCIFFRX.bit.RXFFST != 0)
+    {
+        b = SciaRegs.SCIRXBUF.all & 0xFF;
+        next = (g_head + 1) & (RX_RING_SIZE - 1);
+        if (next == g_tail) continue;       /* 가득 참: 버림 → 프레임 CRC가 틀려 PC가 다시 보냄 */
+        g_ring[g_head] = b;
+        g_head = next;
+    }
+}
+
+int sci_get(Uint32 timeout_cycles)
+{
+    Uint32 start = timer_now();
+    Uint16 b;
+    for (;;)
+    {
+        sci_pump();
+        if (g_tail != g_head)
+        {
+            b = g_ring[g_tail];
+            g_tail = (g_tail + 1) & (RX_RING_SIZE - 1);
+            return (int)b;
+        }
+        if (timeout_cycles != 0 && (Uint32)(start - timer_now()) > timeout_cycles)
+            return -1;
+    }
+}
+
+#else
+
 int sci_get(Uint32 timeout_cycles)
 {
     Uint32 start = timer_now();
@@ -73,6 +129,8 @@ int sci_get(Uint32 timeout_cycles)
             return -1;
     }
 }
+
+#endif
 
 void sci_set_brr(Uint16 brr)
 {
@@ -198,8 +256,9 @@ static void watchdog_reset(void)
 
 void proto_loop(Handler h, Uint32 sysclk_hz)
 {
-    Uint16 resp[RESP_MAX], out[RESP_MAX + 8], out_len = 0;
-    Uint16 n, after, last_seq = 0xFFFF, probation = 0, old_brr = 0;
+    Uint16 resp[RESP_MAX];
+    Uint16 kept = 0, slot = 0, i;               /* 보관한 응답 수, 다음에 쓸 자리 */
+    Uint16 n, after, probation = 0, old_brr = 0;
     Uint32 prob_start = 0;
     Uint32 byte_timeout = sysclk_hz / 20;       /* 50 ms */
 
@@ -217,10 +276,15 @@ void proto_loop(Handler h, Uint32 sysclk_hz)
         probation = 0;
 
         /* 같은 seq 재전송: 실행하지 않고 보관한 응답만 (PING · BAUD는 다시 실행) */
-        if (g_frame.seq == last_seq && g_frame.cmd != CMD_PING && g_frame.cmd != CMD_BAUD && out_len != 0)
+        if (g_frame.cmd != CMD_PING && g_frame.cmd != CMD_BAUD)
         {
-            tx_response(out, out_len);
-            continue;
+            for (i = 0; i < kept; i++)
+                if (g_resp_seq[i] == g_frame.seq) break;
+            if (i < kept)
+            {
+                tx_response(g_resp[i], g_resp_len[i]);
+                continue;
+            }
         }
 
         after = AFTER_NONE;
@@ -240,9 +304,18 @@ void proto_loop(Handler h, Uint32 sysclk_hz)
             n = h(&g_frame, resp, &after);
         }
 
-        out_len = build_response(g_frame.cmd, g_frame.seq, resp, n, out);
-        last_seq = g_frame.seq;
-        tx_response(out, out_len);
+        /* 같은 seq(다시 실행한 PING · BAUD)는 그 자리에 덮어써 한 seq에 응답 하나만 둠 */
+        for (i = 0; i < kept; i++)
+            if (g_resp_seq[i] == g_frame.seq) break;
+        if (i == kept)
+        {
+            i = slot;
+            slot = (slot + 1 == RESP_KEEP) ? 0 : slot + 1;
+            if (kept < RESP_KEEP) kept++;
+        }
+        g_resp_len[i] = build_response(g_frame.cmd, g_frame.seq, resp, n, g_resp[i]);
+        g_resp_seq[i] = g_frame.seq;
+        tx_response(g_resp[i], g_resp_len[i]);
 
         switch (after)
         {

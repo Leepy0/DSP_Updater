@@ -8,4 +8,4 @@ static struct { struct reg SCIFFCT, SCIFFTX, SCIFFRX, SCICTL1, SCICTL2, SCIRXST,
 static struct { Uint16 WDCR; } SysCtrlRegs;
 #define EALLOW
 #define EDIS
-int mock_rx_avail(void); int mock_rx_pop(void); void mock_tx(int); Uint32 mock_timer(void); void mock_go(void); void mock_reset(void);
+int mock_rx_avail(void); int mock_fifo(void); int mock_rx_pop(void); void mock_tx(int); Uint32 mock_timer(void); void mock_go(void); void mock_reset(void);

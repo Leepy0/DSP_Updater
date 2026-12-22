@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     // 메뉴에서 바꾸는 설정
     private int _baud;
     private int _romBaud;
+    private bool _romStepwise;      // 1단 로더 묶음 전송이 실패한 적 있음 → 프로그램을 켜 둔 동안 한 바이트씩 확인
     private double _oscMHz;
     private bool _eraseAll;
     private bool _autoNext;
@@ -599,6 +600,7 @@ public partial class MainWindow : Window
     {
         TargetBaud = _baud,
         RomBaud = _romBaud,
+        RomEchoWindow = _romStepwise ? 1 : 32,
         OscMHz = _oscMHz,
         EraseAll = _eraseAll,
     };
@@ -788,6 +790,11 @@ public partial class MainWindow : Window
                                        or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
         {
             bool touched = _session?.FlashTouched == true;
+            if (_session?.Stage == UpdateStage.LoadStage1 && !_romStepwise)
+            {
+                _romStepwise = true;
+                AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송");
+            }
             // 다음 장치 자동 대기 중 시간 초과 · 변환기 분리: 실패가 아니라 대기 종료
             // 응답이 있었던 경우(부트 모드 아님 등)는 숨기지 않고 실패로 알림
             bool waitingTimeout = auto && ex is LinkException { NoResponse: true } or IOException && _session?.Stage == UpdateStage.WaitDevice && !touched;
@@ -1008,9 +1015,9 @@ public partial class MainWindow : Window
             M1.Text = $"{Math.Ceiling(left):0}초";
             if (_autoRun && _prevDone.Length > 0)
                 SetState(IcoPower, $"다음 장치 대기 ({_chainCount + 1}번째)",
-                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: {p.Message}", null);
+                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 케이블 꽂고 전원 켜기\n{p.Message}", null);
             else
-                SetState(IcoPower, "장치 전원 켜기", p.Message, null);
+                SetState(IcoPower, "케이블 꽂고 장치 전원 켜기", p.Message, null);
             return;
         }
         Bar.Value = p.Overall;
@@ -1560,7 +1567,7 @@ public partial class MainWindow : Window
             bool stop = ConfirmDialog.Show(this, "업데이트 진행 중",
                 erased
                     ? "지금 닫으면 장치에 펌웨어가 없어 동작 안 함\n닫힐 때까지 최대 15초, 그동안 전원 끄지 말 것\n케이블 꽂은 채 다시 업데이트하면 복구됨"
-                    : "지금 닫으면 장치 변경 없음",
+                    : "지금 닫아도 장치 변경 없음",
                 "중단하고 닫기", "계속 진행");
             if (!stop || !_running) return;
             _closeAfterRun = true;
