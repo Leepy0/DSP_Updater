@@ -52,6 +52,7 @@
             <Menu VerticalAlignment="Center" Background="Transparent" Margin="8,0,0,0">
                 <MenuItem Header="파일(_F)">
                     <MenuItem Header="펌웨어 열기(_O)…" InputGestureText="Ctrl+O" Command="{x:Static ApplicationCommands.Open}" />
+                    <MenuItem x:Name="FolderMenu" Header="펌웨어 폴더 선택(_D)…" InputGestureText="Ctrl+Shift+O" Click="OnChooseFolder" />
                     <MenuItem x:Name="RecentMenu" Header="최근 파일(_R)" />
                     <Separator />
                     <MenuItem Header="끝내기(_X)" Click="OnExit" />
@@ -99,7 +100,7 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- 왼쪽: 작업 순서대로 펌웨어 → 포트 → 최근 파일 (작은 화면에서는 스크롤) -->
+            <!-- 왼쪽: 작업 순서대로 펌웨어 → 포트 → 폴더 목록 → 최근 파일 (작은 화면에서는 스크롤) -->
             <ScrollViewer x:Name="LeftPane" Grid.Column="0" Margin="0,0,1,0" VerticalScrollBarVisibility="Auto"
                           Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Focusable="False">
                 <StackPanel>
@@ -180,6 +181,58 @@
                                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
                             </Button>
                         </Grid>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                    <!-- 펌웨어 폴더: 한 번 선택하면 켤 때마다 .out 목록 (수정시간 내림차순) -->
+                    <StackPanel x:Name="FolderPanel" Margin="{StaticResource PanePadding}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="폴더 목록, 수정시간순" Style="{StaticResource Caption}" />
+                                <TextBlock x:Name="FolderPath" Style="{StaticResource Caption}" Margin="0,4,0,0" MaxHeight="32" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <Button x:Name="FolderButton" Grid.Column="1" Content="폴더 선택…" MinHeight="40" Padding="12,8" Margin="8,0,0,0" VerticalAlignment="Top"
+                                    Click="OnChooseFolder" ToolTip="펌웨어 폴더 선택 (Ctrl+Shift+O)" />
+                            <Button x:Name="FolderRefresh" Grid.Column="2" Width="40" MinHeight="40" Margin="8,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"
+                                    Click="OnRefreshFolder" AutomationProperties.Name="폴더 새로 고침" ToolTip="폴더 새로 고침">
+                                <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
+                            </Button>
+                        </Grid>
+                        <!-- 6줄까지 보이고 나머지는 스크롤. Tab은 목록에 한 번, 안에서는 화살표 -->
+                        <ScrollViewer x:Name="FolderScroll" MaxHeight="240" Margin="-8,8,-8,0" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                            <ItemsControl x:Name="FolderList" Focusable="False" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Click="OnFolderFileClick" Tag="{Binding Path}" HorizontalContentAlignment="Stretch" MinHeight="40" Padding="8,0"
+                                                Background="Transparent" BorderThickness="0" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding AccessibleName}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="20" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="Mark" Text="&#xE73E;" Style="{StaticResource Icon}" VerticalAlignment="Center" Visibility="Hidden"
+                                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                <TextBlock x:Name="ItemName" Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding When}" Style="{StaticResource Caption}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                                                <Setter TargetName="ItemName" Property="FontWeight" Value="SemiBold" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <TextBlock x:Name="FolderNote" Style="{StaticResource Caption}" Margin="0,8,0,0" Visibility="Collapsed" />
                     </StackPanel>
 
                     <Border x:Name="RecentSeparator" Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
