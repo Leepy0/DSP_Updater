@@ -31,7 +31,7 @@ public partial class MainWindow : Window
 {
     private static readonly int[] RomBaudChoices = { 9600, 19200, 38400 };
     private const int RecentMax = 5;
-    private const string FirmwareExt = ".out";
+    private const string FirmwareExt = FirmwareFolder.Extension;
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
     // Segoe Fluent Icons
@@ -88,6 +88,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         LogList.ItemsSource = _results;
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnShowTable(this, new RoutedEventArgs())), Key.T, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(ChooseFolder), Key.O, ModifierKeys.Control | ModifierKeys.Shift));
         foreach (ResultEntry r in AppLog.Recent(200)) AddResult(r, scroll: false);
         Loaded += (_, _) => { if (_results.Count > 0) LogList.ScrollIntoView(_results[^1]); };
         StepList.ItemsSource = _steps;
@@ -119,6 +120,9 @@ public partial class MainWindow : Window
         if (last.Length > 0 && File.Exists(last)) LoadImage(last, quiet: true);
         SetIdle();
         _ = RefreshPortsAsync(_settings.Get("Port", ""), preferNew: false);
+        _ = RefreshFolderAsync();
+        // CCS 빌드 · 탐색기 복사 뒤 돌아오면 목록 갱신
+        Activated += (_, _) => _ = RefreshFolderAsync();
         InitAppUpdate();
         Loaded += (_, _) => StartButton.Focus();
     }
@@ -139,6 +143,7 @@ public partial class MainWindow : Window
         };
         string last = _settings.Get("LastFile", "");
         if (last.Length > 0 && Directory.Exists(Path.GetDirectoryName(last))) dlg.InitialDirectory = Path.GetDirectoryName(last);
+        else if (FirmwareDir.Length > 0 && Directory.Exists(FirmwareDir)) dlg.InitialDirectory = FirmwareDir;
         if (dlg.ShowDialog(this) == true) LoadImage(dlg.FileName, quiet: false);
     }
 
@@ -365,14 +370,15 @@ public partial class MainWindow : Window
         RefreshRecent();
     }
 
-    /// <summary>왼쪽 패널에는 지금 파일을 뺀 최근 3개, 파일 메뉴에는 전부</summary>
+    /// <summary>왼쪽 패널에는 지금 파일을 뺀 최근 3개 (펌웨어 폴더를 정했으면 폴더 목록이 대신함), 파일 메뉴에는 전부</summary>
     private void RefreshRecent()
     {
         string current = _image?.Path ?? "";
         var items = RecentPaths().Select(p => new RecentItem(p)).ToList();
         var others = items.Where(r => !string.Equals(r.Path, current, StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
         RecentList.ItemsSource = others;
-        RecentPanel.Visibility = RecentSeparator.Visibility = others.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RecentPanel.Visibility = RecentSeparator.Visibility = others.Count == 0 || FirmwareDir.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        MarkCurrentInFolder();
 
         RecentMenu.Items.Clear();
         foreach (RecentItem r in items)
@@ -518,7 +524,7 @@ public partial class MainWindow : Window
         Baud115.IsChecked = _baud == 115200;
         Baud230.IsChecked = _baud == 230400;
         Baud460.IsChecked = _baud == 460800;
-        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = AdvancedMenu.IsEnabled = !_running;
+        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
         AutoNextMenu.IsChecked = _autoNext;
         AutoNextCheck.IsChecked = _autoNext;
         string theme = _settings.Get("Theme", "System");
@@ -1049,7 +1055,7 @@ public partial class MainWindow : Window
         TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
 
         if (_image == null)
-            SetState(IcoOpen, "펌웨어 .out 파일 선택", "아래 버튼(Ctrl+O) 또는 최근 파일에서 선택 · .out 파일이나 CCS 프로젝트 폴더를 창에 끌어다 놓기 가능", null);
+            SetState(IcoOpen, "펌웨어 .out 파일 선택", (FirmwareDir.Length > 0 ? "왼쪽 폴더 목록 또는 아래 버튼(Ctrl+O)에서 선택" : "아래 버튼(Ctrl+O) 또는 최근 파일에서 선택") + " · .out 파일이나 CCS 프로젝트 폴더를 창에 끌어다 놓기 가능", null);
         else if (!_imageOk)
             SetState(IcoError, "사용 불가 파일", "왼쪽 검사 결과 확인", "SystemFillColorCriticalBrush");
         else if (PortBox.SelectedItem == null && _lostPort != null)
@@ -1130,7 +1136,7 @@ public partial class MainWindow : Window
             SetButton(_lastFailed ? "다시 시도 (F5)" : _lastOk ? "다음 장치 업데이트 (F5)" : "업데이트 시작 (F5)");
         }
         OpenButton.Content = _image == null ? "열기…" : "바꾸기…";
-        RecentList.IsEnabled = true;
+        RecentList.IsEnabled = FolderPanel.IsEnabled = true;
         ConnectionPanel.IsEnabled = true;
         SyncMenus();
     }
@@ -1141,7 +1147,7 @@ public partial class MainWindow : Window
         SetButton("취소 (Esc)");
         _stepsShown = true;
         UpdateStepVisibility();
-        RecentList.IsEnabled = false;
+        RecentList.IsEnabled = FolderPanel.IsEnabled = false;
         ConnectionPanel.IsEnabled = false;
         MetricsPanel.Opacity = 1;
         SyncMenus();
