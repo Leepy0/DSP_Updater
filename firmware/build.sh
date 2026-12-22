@@ -26,8 +26,8 @@ compile "$OUT/stage1" stage1/stage1.c stage1/entry.asm common/proto.c "$HDR/sour
 "$CL" "${COMMON[@]}" -z -m"$OUT/stage1.map" -o "$OUT/stage1.out" --warn_sections --reread_libs \
   -i"$CGT/lib" "$OUT"/stage1/*.obj stage1/stage1.cmd "$HDR/cmd/DSP280x_Headers_nonBIOS.cmd" -lrts2800_ml.lib
 
-# ── 플래시 커널 (Flash API, c_int00 · --rom_model)
-compile "$OUT/kernel" kernel/kernel.c common/proto.c "$HDR/source/DSP280x_GlobalVariableDefs.c"
+# ── 플래시 커널 (Flash API, c_int00 · --rom_model, 쓰는 동안 수신하는 링 버퍼)
+compile "$OUT/kernel" --define=DSPU_RX_RING=1 kernel/kernel.c common/proto.c "$HDR/source/DSP280x_GlobalVariableDefs.c"
 "$CL" "${COMMON[@]}" -z --rom_model -m"$OUT/kernel.map" -o "$OUT/kernel.out" --warn_sections --reread_libs \
   -i"$CGT/lib" -i"$FAPI/lib" "$OUT"/kernel/*.obj kernel/kernel.cmd "$HDR/cmd/DSP280x_Headers_nonBIOS.cmd" \
   -lFlash2808_API_V302.lib -lrts2800_ml.lib
