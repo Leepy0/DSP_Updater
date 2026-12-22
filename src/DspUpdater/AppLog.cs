@@ -212,7 +212,7 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
                                  bool FlashEmpty = false, string Detail = "")
 {
     /// <summary>표시용 주의 문구: 지운 뒤 멈춰 장치에 펌웨어가 없음</summary>
-    public string? Warning => FlashEmpty ? "장치에 펌웨어 없음 · 다시 업데이트 필요" : null;
+    public string? Warning => FlashEmpty ? "장치에 펌웨어 없음, 다시 업데이트 필요" : null;
 
     public string TimeText => At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
     public string ResultText => Result switch { "ok" => "성공", "fail" => "실패", "cancel" => "취소", _ => Result };
@@ -220,8 +220,8 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
     public string ResultIcon => Result switch { "ok" => "\uE73E", "fail" => "\uEA39", "cancel" => "\uE711", _ => "" };
     public string AgvText => AgvType is int t && AgvId is int i
         ? $"TYPE {t} · ID {i}" + (Eeprom == "checksum" ? " (체크섬 불일치)" : "")
-        : Eeprom == "blank" ? "EEPROM 비어 있음" : "TYPE·ID 미확인";
-    public string FileText => (FlashEmpty ? "펌웨어 없음 · " : "") + System.IO.Path.GetFileName(File) + (FileTime is DateTime f ? $" ({f:MM-dd HH:mm})" : "");
+        : Eeprom == "blank" ? "EEPROM 비어 있음" : "TYPE, ID 모름";
+    public string FileText => (FlashEmpty ? "펌웨어 없음, " : "") + System.IO.Path.GetFileName(File) + (FileTime is DateTime f ? $" ({f:MM-dd HH:mm})" : "");
     /// <summary>같은 펌웨어인지 (CRC32로 판단, 없으면 파일 이름·시각)</summary>
     public string FirmwareKey => Crc != 0 ? $"{Crc:X8}" : FileText;
 }

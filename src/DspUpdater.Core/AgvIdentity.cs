@@ -13,7 +13,7 @@ public sealed record AgvIdentity(int Type, int Id, bool ChecksumOk, bool Blank)
     public bool InRange => Type is >= 0 and <= 999 && Id is >= 0 and <= 99;
 
     /// <summary>로그 · 화면용 한 줄 (개조식)</summary>
-    public string Text => Blank ? "EEPROM 비어 있음 (TYPE·ID 없음)"
+    public string Text => Blank ? "EEPROM 비어 있음"
         : $"AGV TYPE {Type} · ID {Id}" + (ChecksumOk ? "" : " (EEPROM 체크섬 불일치)") + (InRange ? "" : " (범위 밖 값)");
 
     public static AgvIdentity Parse(IReadOnlyList<ushort> w)
@@ -40,9 +40,9 @@ public static class AgvCheck
     {
         string known = string.Join(", ", knownTypes.OrderBy(t => t));
         if (agv == null)
-            return knownTypes.Count > 0 ? $"장치 TYPE 확인 불가 (EEPROM 읽기 실패) · 이 펌웨어는 TYPE {known}에 쓰던 파일" : null;
-        if (agv.Blank) return "장치 EEPROM 비어 있음 (TYPE·ID 없음) · 새 보드 또는 EEPROM 교체 보드인지 확인";
-        if (!agv.ChecksumOk) return $"장치 EEPROM 체크섬 불일치 · 읽은 값 TYPE {agv.Type} · ID {agv.Id}을 믿을 수 없음";
+            return knownTypes.Count > 0 ? $"장치 TYPE 확인 불가, 이 펌웨어는 TYPE {known}에 쓰던 파일" : null;
+        if (agv.Blank) return "장치 EEPROM 비어 있음, 새 보드인지 확인";
+        if (!agv.ChecksumOk) return $"장치 EEPROM 체크섬 불일치 (읽은 값 TYPE {agv.Type} · ID {agv.Id})";
         if (!agv.InRange) return $"장치 EEPROM 값이 범위 밖 (TYPE {agv.Type} · ID {agv.Id})";
         if (knownTypes.Count > 0 && !knownTypes.Contains(agv.Type))
             return $"장치는 TYPE {agv.Type} · ID {agv.Id}, 이 펌웨어는 TYPE {known}에 쓰던 파일";

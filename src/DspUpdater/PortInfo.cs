@@ -45,7 +45,7 @@ public sealed record PortInfo(string Name, string Description)
             // 설명 없이 이름만
         }
         var list = names.Select(n => new PortInfo(n, desc.TryGetValue(n, out string? d) ? d : "")).ToList();
-        if (DemoEnabled) list.Add(new PortInfo(DemoPort, "가상 장치 (시연용)"));
+        if (DemoEnabled) list.Add(new PortInfo(DemoPort, "시연용 가상 장치"));
         return list;
     }
 }

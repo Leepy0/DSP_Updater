@@ -27,11 +27,11 @@ public static class Loaders
             return LoaderSet.FromBytes(File.ReadAllBytes(s1), File.ReadAllBytes(k), $"폴더 ({FolderPath})");
 
         byte[]? es1 = Resource("Loaders.stage1.bin"), ek = Resource("Loaders.kernel.bin");
-        if (es1 != null && ek != null) return LoaderSet.FromBytes(es1, ek, "프로그램에 포함");
+        if (es1 != null && ek != null) return LoaderSet.FromBytes(es1, ek, "프로그램 내장");
 
         throw new FileNotFoundException(
-            "1단 로더·플래시 커널 없음 · stage1.bin, kernel.bin을 " +
-            $"{FolderPath} 에 두거나 firmware/bin에 커밋 후 재배포");
+            "로더 파일 없음, stage1.bin과 kernel.bin을 " +
+            $"{FolderPath} 폴더에 넣기");
     }
 
     private static byte[]? Resource(string name)

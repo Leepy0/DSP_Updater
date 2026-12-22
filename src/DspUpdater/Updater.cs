@@ -178,7 +178,7 @@ public static class Updater
         using HttpResponseMessage res = await Http.SendAsync(req, ct);
         if (res.StatusCode == HttpStatusCode.NotFound) return null;
         if (res.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            throw new UpdateException("GitHub 확인 횟수 제한 초과 (같은 인터넷 주소에서 시간당 60회)", "약 1시간 뒤 다시 확인");
+            throw new UpdateException("GitHub 접속 횟수 초과", "약 1시간 뒤 다시 확인");
         res.EnsureSuccessStatusCode();
 
         using JsonDocument doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
@@ -210,7 +210,7 @@ public static class Updater
     /// </summary>
     public static async Task<PendingUpdate> DownloadAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct)
     {
-        string exe = ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 직접 받기");
+        string exe = ExePath ?? throw new UpdateException("실행 파일 위치를 찾을 수 없음", "릴리스 페이지에서 직접 받기");
         UpdateManifest m = await SignedManifestAsync(r, ct);
         Directory.CreateDirectory(UpdateDir);
         string target = Path.Combine(UpdateDir, $"DspUpdater_{m.Version.ToString(3)}.exe");
@@ -253,19 +253,19 @@ public static class Updater
         using (HttpResponseMessage res = await Http.GetAsync(url, ct))
         {
             if (res.StatusCode == HttpStatusCode.NotFound)
-                throw new UpdateException("릴리스에 매니페스트 없음 · 서명 확인 불가", "릴리스 페이지에서 직접 받기");
+                throw new UpdateException("릴리스에 서명 정보 없음", "릴리스 페이지에서 직접 받기");
             res.EnsureSuccessStatusCode();
             json = await ReadLimitedAsync(res, 256 * 1024, ct);
         }
         using (HttpResponseMessage res = await Http.GetAsync(url + ".sig", ct))
         {
             if (res.StatusCode == HttpStatusCode.NotFound)
-                throw new UpdateException("릴리스 서명 없음 · 받지 않음", "릴리스 페이지에서 직접 받기 · 배포 담당자에게 알림");
+                throw new UpdateException("서명 없는 릴리스라 받지 않음", "배포 담당자에게 문의");
             res.EnsureSuccessStatusCode();
             sig = await ReadLimitedAsync(res, 4096, ct);
         }
         if (!UpdateManifest.VerifySignature(json, sig, SigningPublicKeyPem))
-            throw new UpdateException("릴리스 서명 불일치 · 받지 않음", "릴리스가 바뀌었을 수 있음 · 배포 담당자에게 알림");
+            throw new UpdateException("릴리스 서명이 맞지 않아 받지 않음", "파일이 변조됐을 수 있음, 배포 담당자에게 문의");
         UpdateManifest m;
         try
         {
@@ -273,10 +273,10 @@ public static class Updater
         }
         catch (InvalidDataException ex)
         {
-            throw new UpdateException($"매니페스트 오류 ({ex.Message})", "릴리스 페이지에서 직접 받기", ex);
+            throw new UpdateException($"릴리스 정보 오류 ({ex.Message})", "릴리스 페이지에서 직접 받기", ex);
         }
         if (m.Version != r.Version)
-            throw new UpdateException($"매니페스트 버전({m.Version.ToString(3)})이 릴리스({r.Version.ToString(3)})와 다름", "릴리스 페이지에서 직접 받기");
+            throw new UpdateException($"릴리스 정보의 버전 불일치 ({m.Version.ToString(3)}, {r.Version.ToString(3)})", "릴리스 페이지에서 직접 받기");
         return m;
     }
 
@@ -319,7 +319,7 @@ public static class Updater
                     n = await src.ReadAsync(buf, idle.Token);
                     if (n <= 0) break;
                     done += n;
-                    if (done > total) throw new UpdateException("받은 파일이 예상 크기보다 큼", "네트워크 상태 확인 후 다시 받기");
+                    if (done > total) throw new UpdateException("받은 파일이 예상 크기보다 큼", "네트워크 확인 후 다시 받기");
                     await dst.WriteAsync(buf.AsMemory(0, n), ct);
                     double pct = done * 100.0 / total;
                     if (pct - reported >= 1)
@@ -334,7 +334,7 @@ public static class Updater
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             ExeSwap.TryDelete(part);
-            throw new UpdateException($"받기 중 {IdleTimeout.TotalSeconds:0}초 동안 응답 없음", "네트워크 · 프록시 확인 후 다시 받기");
+            throw new UpdateException($"받기 중 {IdleTimeout.TotalSeconds:0}초 동안 응답 없음", "네트워크와 프록시 확인 후 다시 받기");
         }
         catch (Exception)
         {
@@ -346,7 +346,7 @@ public static class Updater
         if (!actual.Equals(m.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             ExeSwap.TryDelete(part);
-            throw new UpdateException("받은 파일 손상 (SHA-256 불일치)", "네트워크 상태 확인 후 다시 받기");
+            throw new UpdateException("받은 파일 손상 (SHA-256 불일치)", "네트워크 확인 후 다시 받기");
         }
         File.Move(part, target, overwrite: true);
     }
@@ -394,20 +394,20 @@ public static class Updater
     /// <summary>받아 둔 exe로 교체 (현재 exe → .old, .new → exe, 이름 바꾸기 두 번). 실패하면 현재 exe를 그대로 두고 예외</summary>
     public static void Apply(PendingUpdate p)
     {
-        string exe = ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 직접 받기");
+        string exe = ExePath ?? throw new UpdateException("실행 파일 위치를 찾을 수 없음", "릴리스 페이지에서 직접 받기");
         if (!p.Path.Equals(ExeSwap.StagedPath(exe), StringComparison.OrdinalIgnoreCase))
-            throw new UpdateException("받아 둔 업데이트 위치가 다름 (프로그램 위치가 바뀜)", "정보(ⓘ) 창에서 다시 받기") { DropPending = true };
+            throw new UpdateException("프로그램 위치가 바뀌어 받아 둔 업데이트를 쓸 수 없음", "프로그램 정보(F1)에서 다시 받기") { DropPending = true };
         try
         {
             ExeSwap.Apply(exe, p.Sha256);
         }
         catch (InvalidDataException ex)
         {
-            throw new UpdateException("받아 둔 업데이트 파일 없음 또는 손상", "정보(ⓘ) 창에서 다시 받기", ex) { DropPending = true };
+            throw new UpdateException("받아 둔 업데이트 파일이 없거나 손상됨", "프로그램 정보(F1)에서 다시 받기", ex) { DropPending = true };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException($"프로그램 교체 실패 ({ex.Message})", "같은 프로그램 창 모두 닫은 뒤 다시 시도", ex);
+            throw new UpdateException($"프로그램 교체 실패 ({ex.Message})", "열려 있는 DSP Updater를 모두 닫고 다시 시도", ex);
         }
     }
 
@@ -425,7 +425,7 @@ public static class Updater
 
     /// <summary>.old로 되돌림: 현재 exe → .rollback (다음 실행 때 삭제), .old → exe</summary>
     public static void Rollback() =>
-        Rollback(ExePath ?? throw new UpdateException("실행 파일 경로 확인 불가", "릴리스 페이지에서 이전 버전 직접 받기"));
+        Rollback(ExePath ?? throw new UpdateException("실행 파일 위치를 찾을 수 없음", "릴리스 페이지에서 이전 버전 직접 받기"));
 
     internal static void Rollback(string exe) => ExeSwap.Rollback(exe);
 
