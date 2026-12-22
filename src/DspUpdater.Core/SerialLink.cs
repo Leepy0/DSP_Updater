@@ -82,7 +82,7 @@ public sealed class SerialPortLink : ISerialLink
         }
     }
 
-    private static IOException Unplugged(Exception ex) => new("COM 포트 닫힘 (USB-시리얼 분리 또는 케이블 끊김)", ex);
+    private static IOException Unplugged(Exception ex) => new("COM 포트 닫힘 (USB-시리얼 변환기 분리)", ex);
 
     public void Drain()
     {

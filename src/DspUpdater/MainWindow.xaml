@@ -58,14 +58,14 @@
                 </MenuItem>
                 <MenuItem Header="설정(_S)">
                     <MenuItem Header="통신 속도" IsEnabled="False" />
-                    <MenuItem x:Name="Baud115" Header="_115,200 bps · 모든 보드" IsCheckable="True" Click="OnBaudMenu" Tag="115200"
-                              ToolTip="어떤 RS232 트랜시버에서도 동작" />
+                    <MenuItem x:Name="Baud115" Header="_115,200 bps (모든 보드)" IsCheckable="True" Click="OnBaudMenu" Tag="115200"
+                              ToolTip="모든 보드에서 사용 가능" />
                     <MenuItem x:Name="Baud230" Header="_230,400 bps" IsCheckable="True" Click="OnBaudMenu" Tag="230400"
-                              ToolTip="보드 트랜시버 지원 필요 · 실패하면 115,200으로 자동 하향" />
-                    <MenuItem x:Name="Baud460" Header="_460,800 bps · 트랜시버 1 Mbps급" IsCheckable="True" Click="OnBaudMenu" Tag="460800"
-                              ToolTip="보드 트랜시버 지원 필요 · 실패하면 115,200으로 자동 하향" />
+                              ToolTip="보드의 RS232 트랜시버가 지원해야 함, 안 되면 115,200 bps로 진행" />
+                    <MenuItem x:Name="Baud460" Header="_460,800 bps" IsCheckable="True" Click="OnBaudMenu" Tag="460800"
+                              ToolTip="보드의 RS232 트랜시버가 지원해야 함, 안 되면 115,200 bps로 진행" />
                     <Separator />
-                    <MenuItem x:Name="AutoNextMenu" Header="연속 작업: 완료 후 다음 장치 자동 대기(_N)" IsCheckable="True" Click="OnAutoNextMenu" />
+                    <MenuItem x:Name="AutoNextMenu" Header="연속 작업(_N)" IsCheckable="True" Click="OnAutoNextMenu" />
                     <MenuItem Header="화면 테마(_T)">
                         <MenuItem x:Name="ThemeSystem" Header="시스템 설정 따름(_S)" IsCheckable="True" Click="OnThemeMenu" Tag="System" />
                         <MenuItem x:Name="ThemeLight" Header="밝게(_L)" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />
@@ -75,7 +75,7 @@
                     <MenuItem x:Name="AdvancedMenu" Header="고급 설정(_A)…" Click="OnAdvanced" />
                 </MenuItem>
                 <MenuItem Header="도구(_T)">
-                    <MenuItem Header="결과 기록 표로 보기(_T)" InputGestureText="Ctrl+T" Click="OnShowTable" />
+                    <MenuItem Header="결과 표(_T)" InputGestureText="Ctrl+T" Click="OnShowTable" />
                     <MenuItem Header="상세 로그(_L)" InputGestureText="Ctrl+L" Command="{x:Static ApplicationCommands.Find}" />
                     <MenuItem Header="기록 복사(_C)" Click="OnCopyLog" />
                     <MenuItem Header="기록 폴더 열기(_F)" Click="OnOpenLogFolder" />
@@ -84,7 +84,7 @@
                     <MenuItem Header="로더 폴더 열기(_D)" Click="OnOpenLoaderFolder" />
                 </MenuItem>
                 <MenuItem Header="도움말(_H)">
-                    <MenuItem Header="프로그램 업데이트 · 정보(_A)" InputGestureText="F1" Click="OnAbout" />
+                    <MenuItem Header="프로그램 정보(_A)" InputGestureText="F1" Click="OnAbout" />
                 </MenuItem>
             </Menu>
             <Button x:Name="UpdateChip" Grid.Column="1" Visibility="Collapsed" Click="OnUpdateChip" Margin="8,0,16,0" Padding="12,8" MinHeight="40"
@@ -104,7 +104,7 @@
                           Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Focusable="False">
                 <StackPanel>
                     <StackPanel Margin="{StaticResource PanePadding}">
-                        <TextBlock Text="① 펌웨어 (.out)" Style="{StaticResource Caption}" Margin="0,0,0,8" />
+                        <TextBlock Text="펌웨어" Style="{StaticResource Caption}" Margin="0,0,0,8" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -115,7 +115,7 @@
                                 <TextBlock x:Name="FilePath" Style="{StaticResource Caption}" Margin="0,4,0,0" />
                             </StackPanel>
                             <Button x:Name="OpenButton" Grid.Column="1" Content="열기…" MinHeight="40" Padding="16,8" Margin="8,0,0,0" VerticalAlignment="Top"
-                                    Command="{x:Static ApplicationCommands.Open}" ToolTip="펌웨어 .out 파일 선택 (Ctrl+O)" />
+                                    Command="{x:Static ApplicationCommands.Open}" ToolTip=".out 파일 선택 (Ctrl+O)" />
                         </Grid>
                         <StackPanel x:Name="FileContent" Visibility="Collapsed" Margin="0,12,0,0">
                             <!-- 검사 결과는 늘 보이고, 크기 · CRC · 섹터는 펼쳐서 -->
@@ -147,7 +147,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <Expander x:Name="FileDetails" Header="파일 정보 (크기 · CRC32 · 섹터)" Margin="0,4,0,0" Padding="0,8,0,0"
+                            <Expander x:Name="FileDetails" Header="파일 정보" Margin="0,4,0,0" Padding="0,8,0,0"
                                       Expanded="OnFileDetailsToggled" Collapsed="OnFileDetailsToggled">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -168,7 +168,7 @@
 
                     <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
                     <StackPanel x:Name="ConnectionPanel" Margin="{StaticResource PanePadding}">
-                        <TextBlock Text="② COM 포트" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
+                        <TextBlock Text="COM 포트" Style="{StaticResource Caption}" Margin="{StaticResource LabelGap}" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -176,7 +176,7 @@
                             </Grid.ColumnDefinitions>
                             <ComboBox x:Name="PortBox" MinHeight="40" SelectionChanged="OnPortChanged" DisplayMemberPath="Display" />
                             <Button Grid.Column="1" Width="40" MinHeight="40" Margin="8,0,0,0" Click="OnRefreshPorts"
-                                    ToolTip="포트 다시 찾기 (Ctrl+R) · USB 꽂거나 빼면 자동 갱신">
+                                    ToolTip="포트 다시 찾기 (Ctrl+R)">
                                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
                             </Button>
                         </Grid>
@@ -248,8 +248,8 @@
                             <TextBlock Text="오늘" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M2" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2" ToolTip="장치 EEPROM의 AGV TYPE·ID (업데이트 중 읽기, 로그·기록에 저장)">
-                            <TextBlock Text="AGV (EEPROM)" Style="{StaticResource Caption}" />
+                        <StackPanel Grid.Column="2" ToolTip="장치 EEPROM에 저장된 TYPE과 ID">
+                            <TextBlock Text="AGV" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="AgvText" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </Grid>
@@ -338,8 +338,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="결과 기록" Style="{StaticResource Caption}" VerticalAlignment="Center"
-                                   ToolTip="목록에서 Enter: 상세 로그 · Ctrl+C: 선택한 줄 복사" />
-                        <Button Grid.Column="1" Style="{StaticResource LinkButton}" Click="OnShowTable" Content="표로 보기 (Ctrl+T)" />
+                                   ToolTip="Enter: 상세 로그, Ctrl+C: 선택한 줄 복사" />
+                        <Button Grid.Column="1" Style="{StaticResource LinkButton}" Click="OnShowTable" Content="결과 표 (Ctrl+T)" />
                         <Button Grid.Column="2" Style="{StaticResource LinkButton}" Command="{x:Static ApplicationCommands.Find}" Content="상세 로그 (Ctrl+L)" />
                     </Grid>
                     <ListBox x:Name="LogList" Grid.Row="1" SelectionMode="Extended" BorderThickness="0" Background="Transparent" Padding="12,0,12,8"
@@ -347,7 +347,7 @@
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              ItemTemplate="{StaticResource ResultRowTemplate}" />
                     <TextBlock x:Name="LogEmpty" Grid.Row="1" Margin="16,4,16,0" Style="{StaticResource Caption}" IsHitTestVisible="False"
-                               Text="아직 기록 없음 · 업데이트하면 결과가 AGV별로 여기 쌓임" />
+                               Text="기록 없음" />
                 </Grid>
             </Grid>
 
@@ -359,8 +359,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <CheckBox x:Name="AutoNextCheck" VerticalAlignment="Center" Margin="0,0,16,0" MinHeight="40" Click="OnAutoNextCheck"
-                                  ToolTip="성공하면 3초 뒤 다음 장치를 자동으로 기다림 (Esc로 멈춤)">
-                            <TextBlock Text="연속 작업 (완료 후 다음 장치 자동 대기)" TextWrapping="Wrap" />
+                                  ToolTip="성공 3초 뒤 다음 장치 대기, Esc로 멈춤">
+                            <TextBlock Text="연속 작업" TextWrapping="Wrap" />
                         </CheckBox>
                         <Button x:Name="StartButton" Grid.Column="1" MinWidth="240" MaxWidth="320" Width="320" Height="56" FontSize="18" FontWeight="SemiBold"
                                 Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작" />

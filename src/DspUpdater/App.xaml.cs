@@ -84,7 +84,7 @@ public partial class App : Application
     {
         e.Handled = true;
         string log = WriteErrorLog(e.Exception);
-        MessageBox.Show($"예상하지 못한 오류 발생 · 프로그램은 계속 사용 가능\n\n{e.Exception.Message}\n\n로그: {log}",
+        MessageBox.Show($"오류 발생, 프로그램은 계속 사용 가능\n\n{e.Exception.Message}\n\n로그: {log}",
             "DSP Updater", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 

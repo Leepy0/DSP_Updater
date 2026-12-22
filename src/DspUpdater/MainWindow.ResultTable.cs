@@ -39,7 +39,7 @@ public partial class MainWindow
         }
         var w = new Window
         {
-            Owner = this, Title = "결과 기록 · 표", WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this, Title = "결과 표", WindowStartupLocation = WindowStartupLocation.CenterOwner,
             FontFamily = FontFamily, FontSize = 14, UseLayoutRounding = true,
         };
         FitWindow(w, "Table", 960, 600, 640, 400);
@@ -86,7 +86,7 @@ public partial class MainWindow
             quick.Add(b);
             return b;
         }
-        var search = new TextBox { Width = 180, MinHeight = 40, Margin = gap, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "검색: TYPE · ID · 파일 이름 (Ctrl+F)" };
+        var search = new TextBox { Width = 180, MinHeight = 40, Margin = gap, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "TYPE, ID, 파일 이름 검색 (Ctrl+F)" };
         top.Children.Add(mode);
         top.Children.Add(Quick("오늘", () => SetRange(DateTime.Today, DateTime.Today)));
         top.Children.Add(Quick("7일", () => SetRange(DateTime.Today.AddDays(-6), DateTime.Today)));
@@ -223,7 +223,7 @@ public partial class MainWindow
                 grid.Columns.Add(Col("ID", "AgvId", width: 64, right: true));
                 grid.Columns.Add(Col(".out 파일", "File"));
                 grid.Columns.Add(Col("CRC32", "Crc", width: 120, fixedWidth: true));
-                grid.Columns.Add(Col("실패 단계 · 내용", "Detail"));
+                grid.Columns.Add(Col("내용", "Detail"));
                 grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 120));
             }
             shownPerAgv = perAgv;
@@ -239,8 +239,8 @@ public partial class MainWindow
         bar.Children.Add(count);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         Grid.SetColumn(buttons, 1);
-        var copy = new Button { Content = "보이는 표 복사", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0), ToolTip = "탭 구분 · 엑셀에 붙여넣기 가능" };
-        var save = new Button { Content = "CSV로 저장…", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0), ToolTip = "보이는 표를 CSV 파일로 (엑셀에서 열기)" };
+        var copy = new Button { Content = "보이는 표 복사", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0), ToolTip = "엑셀에 붙여넣기 가능" };
+        var save = new Button { Content = "CSV로 저장…", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0), ToolTip = "보이는 표만 저장" };
         var close = new Button { Content = "닫기", MinHeight = 40, Padding = new Thickness(16, 8, 16, 8), IsCancel = true };
         close.Click += (_, _) => w.Close();
         buttons.Children.Add(copy);
@@ -265,7 +265,7 @@ public partial class MainWindow
         {
             if (!TryTime(fromTime, out TimeSpan ft) | !TryTime(toTime, out TimeSpan tt))
             {
-                count.Text = "시각 형식 오류 · HH:mm (예: 08:30)";
+                count.Text = "시각은 08:30 형식으로 입력";
                 return;
             }
             DateTime from = (fromDate.SelectedDate ?? DateTime.MinValue.Date) + ft;
@@ -297,13 +297,13 @@ public partial class MainWindow
             grid.ItemsSource = rows;
             ApplySort();
             count.Text = perAgv
-                ? $"AGV {rows.Count}대 · 기간 내 {inRange.Count}건" + (unknown > 0 ? $" · TYPE·ID 미확인 {unknown}건 제외" : "")
+                ? $"AGV {rows.Count}대, 기록 {inRange.Count}건" + (unknown > 0 ? $" (TYPE, ID 모르는 {unknown}건 제외)" : "")
                 : $"{rows.Count}건";
         }
 
         ResultTableRow ToRow(ResultEntry r, int n) =>
             new(r.At, r.ResultText, r.AgvType, r.AgvId, System.IO.Path.GetFileName(r.File), r.FileTime, $"0x{r.Crc:X8}", r.File, n,
-                _image == null || r.Crc == 0 ? "" : r.Crc == _image.Crc32 ? "✓ 같음" : "⚠ 다른 펌웨어",
+                _image == null || r.Crc == 0 ? "" : r.Crc == _image.Crc32 ? "같음" : "다름",
                 FriendlyDetail(r));
 
         mode.SelectionChanged += (_, _) => Refresh();
@@ -346,15 +346,15 @@ public partial class MainWindow
         string prefix = "";
         if (d.StartsWith(AppLog.FlashErased, StringComparison.Ordinal))
         {
-            prefix = "장치에 펌웨어 없음 · ";
+            prefix = "장치에 펌웨어 없음, ";
             d = d[AppLog.FlashErased.Length..].TrimStart(';', ' ');
         }
         int colon = d.IndexOf(": ", StringComparison.Ordinal);
         if (colon > 0 && Enum.TryParse(d[..colon], out UpdateStage st))
-            d = $"{StageName(st)} 단계 · {d[(colon + 2)..]}";
+            d = $"{StageName(st)}: {d[(colon + 2)..]}";
         d = d.Replace("unchanged", "변경 없음").Replace("erased ", "섹터 ");
         if (d.StartsWith("fallback from ", StringComparison.Ordinal))
-            d = d.Replace("fallback from ", "").Replace(";", " bps 실패 → 하향 ·");
+            d = d.Replace("fallback from ", "").Replace(";", " bps 실패,");
         return prefix + d;
     }
 
@@ -375,11 +375,11 @@ public partial class MainWindow
         try
         {
             File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
-            ShowToast($"표 {grid.Items.Count}줄 저장됨 · {Path.GetFileName(dlg.FileName)}");
+            ShowToast($"{grid.Items.Count}줄 저장됨: {Path.GetFileName(dlg.FileName)}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowToast($"저장 실패 · 파일이 열려 있으면 닫고 다시 저장 ({ex.Message})");
+            ShowToast($"저장 실패, 파일이 열려 있으면 닫고 다시 저장 ({ex.Message})");
         }
     }
 
@@ -401,11 +401,11 @@ public partial class MainWindow
         try
         {
             Clipboard.SetText(sb.ToString());
-            ShowToast($"표 {grid.Items.Count}줄 복사됨");
+            ShowToast($"{grid.Items.Count}줄 복사됨");
         }
         catch (System.Runtime.InteropServices.COMException)
         {
-            ShowToast("클립보드 사용 중 (다른 프로그램) · 잠시 후 다시 복사");
+            ShowToast("다른 프로그램이 클립보드 사용 중, 잠시 후 다시 복사");
         }
     }
 }
