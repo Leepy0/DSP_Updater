@@ -20,10 +20,11 @@ int mock_rx_pop(void) { return in[pin++]; }
 
 /* 링 빌드의 RX FIFO: 한 번에 최대 16바이트를 주고 비었다고 답함. 입력이 끝나고 오래 비어 있으면 종료 */
 static int burst, idle;
+#define ARRIVED ((calls + 3) * 1036)    /* PC 창(4블록): 지금 블록 뒤로 최대 3블록(1036바이트씩)까지 도착 */
 int mock_fifo(void)
 {
     if (pin >= nin) { if (++idle > 100000) longjmp(jb, 1); burst = 0; return 0; }
-    if (burst == 16) { burst = 0; return 0; }
+    if (burst == 16 || pin >= ARRIVED) { burst = 0; return 0; }
     burst++;
     return 1;
 }
@@ -37,8 +38,8 @@ static Uint16 h(const Frame *f, Uint16 *resp, Uint16 *after)
     (void)after;
     calls++;
 #ifdef DSPU_RX_RING
-    /* 플래시에 쓰는 동안 ISR이 불림. PC 창(4블록)만큼만: 지금 블록 뒤로 최대 3블록(1036바이트씩)까지 도착 */
-    if (f->cmd == CMD_PROG) while (pin < nin && pin < (calls + 3) * 1036) sci_pump();
+    /* 플래시에 쓰는 동안 ISR이 불림: 도착할 수 있는 만큼 다 받음 */
+    if (f->cmd == CMD_PROG) while (pin < nin && pin < ARRIVED) sci_pump();
 #endif
     resp[0] = 0;
     if (f->cmd == CMD_PING) { resp[1] = ROLE_KERNEL; resp[2] = 1; resp[3] = 1; resp[4] = 0x02; resp[5] = 0x03; return 6; }
