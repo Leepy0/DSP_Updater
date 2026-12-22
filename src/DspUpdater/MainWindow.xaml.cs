@@ -793,7 +793,7 @@ public partial class MainWindow : Window
             if (_session?.Stage == UpdateStage.LoadStage1 && !_romStepwise)
             {
                 _romStepwise = true;
-                AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송 (느리지만 안정적)");
+                AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송");
             }
             // 다음 장치 자동 대기 중 시간 초과 · 변환기 분리: 실패가 아니라 대기 종료
             // 응답이 있었던 경우(부트 점퍼 누락 등)는 숨기지 않고 실패로 알림

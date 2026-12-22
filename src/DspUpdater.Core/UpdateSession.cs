@@ -532,7 +532,7 @@ public sealed class UpdateSession
         {
             done += c.Words.Length;
             Report((double)done / total, $"펌웨어 쓰는 중 {done * 2 / 1024.0:0.0}/{total * 2 / 1024.0:0.0} KB");
-        }, () => Log(LogLevel.Warn, "연속 전송 중 블록 유실 반복 → 한 블록씩 확인하며 계속"), ct);
+        }, () => Log(LogLevel.Warn, "연속 전송 중 블록 유실 반복, 한 블록씩 확인하며 계속"), ct);
         Log(LogLevel.Info, $"{done} 워드 기록 ({Elapsed(UpdateStage.Program):0.0}초, 빈 블록 건너뜀)");
         return done;
     }
