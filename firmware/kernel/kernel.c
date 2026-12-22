@@ -1,5 +1,5 @@
 /*
- * DSP Updater 플래시 커널 (RAM 0x8000~0xB7FF, 1단 로더가 적재)
+ * DSP Updater 플래시 커널 (RAM 0x8000~0xA7FF, 수신 링 0xA800~0xB7FF, 1단 로더가 적재)
  *
  * PING / BAUD / ERASE / PROG / CRC / RESET / EEREAD (docs/protocol.md).
  * TI F280x Flash API (SPRC193, Flash2808 라이브러리)를 RAM에서 실행한다.
@@ -88,6 +88,46 @@ static Uint16 ee_read(Uint16 addr)
     return d;
 }
 
+/*
+ * 쓰는 동안 다음 블록 받기: Flash_Program을 부르는 동안에만 SCI-A RX 인터럽트를 켬.
+ * Flash API는 펄스 동안 인터럽트를 막았다가 펄스 사이에 다시 켜므로, 그 사이 들어온 바이트는 RX FIFO(16바이트)가 잡아 둠.
+ * 지우기(펄스마다 3~4 ms 차단)에는 쓰지 않음. ISR · 링 · 벡터는 모두 RAM (쓰는 중 플래시를 읽을 수 없음)
+ */
+#define PIE_GROUP9   0x0100     /* SCIRXINTA = INT9.1 */
+
+interrupt void rx_isr(void)
+{
+    sci_pump();
+    SciaRegs.SCIFFRX.bit.RXFFINTCLR = 1;
+    PieCtrlRegs.PIEACK.all = PIE_GROUP9;
+}
+
+static void rx_irq_init(void)
+{
+    DINT;
+    IER = 0x0000;
+    IFR = 0x0000;
+    EALLOW;
+    PieVectTable.SCIRXINTA = &rx_isr;
+    EDIS;
+    PieCtrlRegs.PIECTRL.bit.ENPIE = 1;      /* 벡터를 RAM(PieVectTable)에서 읽음 */
+    PieCtrlRegs.PIEIER9.all = 0x0001;       /* 이 그룹에서 INT9.1만 */
+    SciaRegs.SCIFFRX.all = 0x2064;          /* FIFO 동작, 플래그 지움, 인터럽트 켬, 4바이트마다 */
+    IER = PIE_GROUP9;
+}
+
+static Uint16 program_rx(Uint16 *dst, Uint16 *src, Uint32 n)
+{
+    Uint16 st;
+    sci_pump();                             /* FIFO를 비운 뒤 플래그를 지워야 다음 4바이트에서 다시 걸림 */
+    SciaRegs.SCIFFRX.bit.RXFFINTCLR = 1;
+    PieCtrlRegs.PIEACK.all = PIE_GROUP9;
+    EINT;
+    st = Flash_Program(dst, src, n, &g_fst);
+    DINT;
+    return st;
+}
+
 static void disable_dog(void)
 {
     EALLOW;
@@ -133,8 +173,8 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
     case CMD_PING:
         resp[0] = ST_OK;
         resp[1] = ROLE_KERNEL;
-        resp[2] = 1;            /* 커널 v1.1 */
-        resp[3] = 1;
+        resp[2] = 1;            /* 커널 v1.2: 쓰는 동안 수신 (PC가 여러 블록을 이어 보냄) */
+        resp[3] = 2;
         st = Flash_APIVersionHex();     /* 0x0302: 기록용 */
         resp[4] = st & 0xFF;
         resp[5] = st >> 8;
@@ -164,7 +204,7 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
         for (i = 0; i < n; i++)
             if (addr + i >= CSM_PWL && data[i] != 0xFFFF) { resp[0] = ST_BAD_ADDR; return 1; }
         if (!g_csm_ok && !(g_csm_ok = csm_unlock())) return flash_result(resp, ST_FLASH_ERR, ST_CSM_LOCKED);
-        st = Flash_Program((Uint16 *)addr, data, n, &g_fst);
+        st = program_rx((Uint16 *)addr, data, n);
         if (st != STATUS_SUCCESS) return flash_result(resp, ST_FLASH_ERR, st);
         for (i = 0; i < n; i++)
             if (*(volatile Uint16 *)(addr + i) != data[i]) return flash_result(resp, ST_VERIFY, 0);
@@ -228,5 +268,6 @@ void main(void)
     g_csm_ok = 0;
     timer_init();
     sci_init_fifo();        /* 보율은 1단 로더가 맞춘 그대로 */
+    rx_irq_init();
     proto_loop(handle, khz * 1000UL);
 }

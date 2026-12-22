@@ -266,6 +266,94 @@ public class LinkFaultTests
     }
 }
 
+/// <summary>속도 개선: 쓰는 동안 다음 블록 수신(커널 v1.2) · 1단 로더 echo 묶음 확인</summary>
+public class PipelineTests
+{
+    private static (SimulatedDevice Dev, UpdateSession Session, FirmwareImage Image) Fast(UpdateOptions? opt = null)
+    {
+        var m = Sim.Make(opt ?? new UpdateOptions { TargetBaud = 460800 });
+        m.Dev.ProgramUsPerWord = 50;
+        return m;
+    }
+
+    [Fact]
+    public void NextBlocksArriveWhileProgramming_AndTimeOverlaps()
+    {
+        var (dev, s, img) = Fast();
+        UpdateResult r = s.Run(CancellationToken.None);
+        Sim.AssertFlashMatches(dev, img);
+        Assert.Equal(0, r.Retries);
+        Assert.InRange(dev.MaxQueuedPrograms, 2, DeviceClient.ProgramWindow);
+
+        var (old, s2, _) = Fast();
+        old.KernelMinor = 1;
+        Assert.Equal(0, s2.Run(CancellationToken.None).Retries);     // 옛 커널에는 한 블록씩만 보냄
+        Assert.Equal(1, old.MaxQueuedPrograms);
+        Sim.AssertFlashMatches(old, img);
+        // 460800 bps에서 전송과 쓰기 시간이 비슷하므로 겹치면 쓰기 단계에서 2초 넘게 줄어야 함
+        Assert.True(old.NowMs - dev.NowMs > 2000, $"옛 커널 {old.NowMs:0} ms, 새 커널 {dev.NowMs:0} ms");
+    }
+
+    [Fact]
+    public void LostBlocks_AreResentIndividually()
+    {
+        var (dev, s, img) = Fast();
+        dev.DropEveryNthProgram = 45;       // 약 100블록 중 2개
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.InRange(r.Retries, 1, 8);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void LostResponses_DoNotProgramTwice()
+    {
+        var (dev, s, img) = Fast();
+        dev.DropResponses[Cmd.Program] = 2;
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.True(r.Retries >= 2);
+        Assert.Equal(s.PlanChunks().Count + 1, dev.ProgramCount);       // + 진입점
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void FramesLostWhileProgramming_FallsBackToStepwise()
+    {
+        // 실보드에서 쓰는 동안 수신이 전혀 안 되더라도 업데이트는 끝나야 함
+        var (dev, _, img) = Fast();
+        dev.LoseFramesWhileBusy = true;
+        var logs = new List<string>();
+        var s = new UpdateSession(dev, TestImages.Loaders(), img, new UpdateOptions { TargetBaud = 460800 }, null, (_, m) => logs.Add(m));
+        s.Run(CancellationToken.None);
+        Assert.Contains(logs, m => m.Contains("한 블록씩"));
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void DeadLinkDuringProgram_GivesUp()
+    {
+        var (dev, s, _) = Fast();
+        dev.DropResponses[Cmd.Program] = int.MaxValue;
+        var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
+        Assert.Contains("쓰는 중 통신 끊김", ex.Message);
+        Assert.Equal(0xFFFF, dev.Flash[F2808.EntryPoint - F2808.FlashStart]);
+    }
+
+    [Fact]
+    public void RomEchoWindow_FailsCleanly_AndStepwiseWorks()
+    {
+        var (dev, s, img) = Fast();
+        dev.RomMaxBurst = 2;        // 묶어 보내면 뒤 바이트를 잃는 ROM
+        Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
+        Assert.Equal(UpdateStage.LoadStage1, s.Stage);
+        Assert.False(s.FlashTouched);
+
+        var again = Sim.Reboot(dev);
+        again.RomMaxBurst = 2;
+        Sim.Session(again, img, new UpdateOptions { RomEchoWindow = 1 }).Run(CancellationToken.None);
+        Sim.AssertFlashMatches(again, img);
+    }
+}
+
 public class CancelTests
 {
     [Fact]

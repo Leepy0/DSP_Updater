@@ -21,7 +21,13 @@ sed -e 's/^#pragma DATA_SECTION.*$//' \
 for f in mock_timer mock_tx mock_rx_avail mock_rx_pop mock_go mock_reset "while (0)"; do
   grep -q "$f" "$work/proto.c" || { echo "proto.c 변환 실패: $f (proto.c의 레지스터 접근이 바뀌었으면 run.sh sed 갱신)"; exit 1; }
 done
-gcc -std=c99 -Wall -Wno-unused-function -Wno-unused-variable -O1 -I"$work" -o "$work/harness" "$work/harness.c" "$work/proto.c"
+CC=(gcc -std=c99 -Wall -Wno-unused-function -Wno-unused-variable -Wno-unknown-pragmas -O1 -I"$work")
+"${CC[@]}" -o "$work/harness" "$work/harness.c" "$work/proto.c"
+# 커널 빌드(수신 링): FIFO를 비우는 while 조건만 추가로 바꿈
+sed -e 's/while (SciaRegs.SCIFFRX.bit.RXFFST != 0)/while (mock_fifo() != 0)/' \
+    -e 's/b = SciaRegs.SCIRXBUF.all \& 0xFF;/b = mock_rx_pop() \& 0xFF;/' "$work/proto.c" > "$work/proto_ring.c"
+[ "$(grep -c "mock_fifo\|b = mock_rx_pop" "$work/proto_ring.c")" = 2 ] || { echo "proto.c 변환 실패: 수신 링 (run.sh sed 갱신)"; exit 1; }
+"${CC[@]}" -DDSPU_RX_RING=1 -o "$work/harness_ring" "$work/harness.c" "$work/proto_ring.c"
 
 fail=0
 crc="$("$work/harness" crc)"
@@ -33,13 +39,16 @@ n=0
 while IFS='|' read -r name _cmd _seq _payload req resp; do
   [[ -z "${name// }" || "$name" == \#* ]] && continue
   req="${req// /}"; resp="${resp// /}"
-  got="$(python3 -c "import sys,binascii; sys.stdout.buffer.write(binascii.unhexlify(sys.argv[1]))" "$req" | "$work/harness" | tr -d "\n")"
-  if [[ "$got" != "$resp" ]]; then
-    echo "FAIL ${name// }: 기대 $resp"
-    echo "               실제 $got"
-    fail=1
-  fi
+  for h in harness harness_ring; do
+    got="$(python3 -c "import sys,binascii; sys.stdout.buffer.write(binascii.unhexlify(sys.argv[1]))" "$req" | "$work/$h" | tr -d "\n")"
+    if [[ "$got" != "$resp" ]]; then
+      echo "FAIL $h ${name// }: 기대 $resp"
+      echo "               실제 $got"
+      fail=1
+    fi
+  done
   n=$((n + 1))
 done < "$here/vectors.txt"
+python3 "$here/pipeline.py" "$work/harness_ring" || fail=1
 echo "벡터 $n개 · CRC 3개 확인"
 exit $fail
