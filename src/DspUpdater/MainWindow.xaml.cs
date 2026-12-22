@@ -68,7 +68,7 @@ public partial class MainWindow : Window
     private bool _countdownStop;
     private string? _lostPort;          // 쓰던 USB 포트가 사라짐 (다른 포트를 대신 고르지 않음)
     private int _liveBaud;
-    private int _waitSeconds = 60;
+    private int? _waitSeconds = 60;    // null: 제한 없이 기다림 (연속 작업)
     private bool _stepsShown;
     private bool _compact;
     private readonly HashSet<string> _firstUseOk = new(StringComparer.OrdinalIgnoreCase);
@@ -609,6 +609,7 @@ public partial class MainWindow : Window
         RomEchoWindow = _romStepwise ? 1 : 32,
         OscMHz = _oscMHz,
         EraseAll = _eraseAll,
+        WaitDeviceSeconds = _autoNext ? null : 60,
     };
 
     private void OnExit(object sender, RoutedEventArgs e) => Close();
@@ -749,6 +750,7 @@ public partial class MainWindow : Window
         bool opened = false;
         bool chainNext = false;
         var sw = Stopwatch.StartNew();
+        double WorkSeconds() => (sw.Elapsed - (_session?.ExcludedWait ?? TimeSpan.Zero)).TotalSeconds;
         try
         {
             UpdateResult r = await Task.Run(() =>
@@ -785,12 +787,21 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            bool touched = _session?.FlashTouched == true;
-            AddLog(LogLevel.Warn, _closeAfterRun ? "창을 닫아 중단" : "사용자가 취소");
-            AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
-            ShowResult(false, touched ? "취소됨, 장치에 펌웨어 없음" : "취소됨, 장치 변경 없음", touched
-                ? "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"
-                : "");
+            if (auto && _session is not { Stage: > UpdateStage.WaitDevice })
+            {
+                // 연속 작업은 다음 장치를 제한 없이 기다리므로 여기서 멈추는 것이 정상 종료: 취소 기록을 남기지 않음
+                AddLog(LogLevel.Info, "다음 장치 대기 종료");
+                ShowWaitEnded();
+            }
+            else
+            {
+                bool touched = _session?.FlashTouched == true;
+                AddLog(LogLevel.Warn, _closeAfterRun ? "창을 닫아 중단" : "사용자가 취소");
+                AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", WorkSeconds(), _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
+                ShowResult(false, touched ? "취소됨, 장치에 펌웨어 없음" : "취소됨, 장치 변경 없음", touched
+                    ? "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"
+                    : "");
+            }
         }
         catch (Exception ex) when (ex is LinkException or DeviceException or InvalidOperationException or InvalidDataException
                                        or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
@@ -807,14 +818,12 @@ public partial class MainWindow : Window
             AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, ex is LinkException { Detail: string d } ? $"{ex.Message} ({d})" : ex.Message);
             if (waitingTimeout)
             {
-                // 다음 장치 자동 대기 중 시간 초과: 실패가 아니라 대기 종료
-                foreach (StepItem s in _steps) s.Reset();
-                SetState(IcoReady, "다음 장치 대기 종료", (_prevDone.Length > 0 ? $"직전 장치 성공: {_prevDone}\n" : "") + "다음 장치에 케이블 꽂고 전원 켠 뒤 업데이트 시작(F5)", null);
+                ShowWaitEnded();
             }
             else
             {
                 var (what, fix) = Explain(ex, port, opened, touched);
-                AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", sw.Elapsed.TotalSeconds, _session?.CurrentBaud ?? 0,
+                AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", WorkSeconds(), _session?.CurrentBaud ?? 0,
                                $"{(touched ? AppLog.FlashErased + "; " : "")}{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
                 _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
                 string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
@@ -1011,14 +1020,22 @@ public partial class MainWindow : Window
         }
         TaskbarItemInfo.ProgressState = waiting ? TaskbarItemProgressState.Indeterminate : TaskbarItemProgressState.Normal;
         TaskbarItemInfo.ProgressValue = p.Overall;
-        Bar.IsIndeterminate = false;
+        Bar.IsIndeterminate = waiting && _waitSeconds == null;
         if (waiting)
         {
-            // 기다리는 시간은 기한이 중요: 남은 초를 크게, 막대는 줄어들게
-            double left = Math.Max(0, _waitSeconds - p.Elapsed.TotalSeconds);
-            Bar.Value = _waitSeconds > 0 ? left / _waitSeconds : 0;
-            M1Label.Text = "남은 시간";
-            M1.Text = $"{Math.Ceiling(left):0}초";
+            if (_waitSeconds is int limit)
+            {
+                // 기한이 있으면 남은 초를 크게, 막대는 줄어들게
+                double left = Math.Max(0, limit - p.Elapsed.TotalSeconds);
+                Bar.Value = limit > 0 ? left / limit : 0;
+                M1Label.Text = "남은 시간";
+                M1.Text = $"{Math.Ceiling(left):0}초";
+            }
+            else
+            {
+                M1Label.Text = "대기 시간";
+                M1.Text = p.Elapsed.TotalSeconds < 60 ? $"{p.Elapsed.Seconds}초" : $"{(int)p.Elapsed.TotalMinutes}분 {p.Elapsed.Seconds}초";
+            }
             if (_autoRun && _prevDone.Length > 0)
                 SetState(IcoPower, $"다음 장치 대기 ({_chainCount + 1}번째)",
                     $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 전원 끈 채 케이블 꽂고 전원 켜기\n{p.Message}", null);
@@ -1185,6 +1202,16 @@ public partial class MainWindow : Window
             SetState(cancelled ? IcoCancel : IcoError, title, detail,
                      cancelled && deviceIntact ? "SystemFillColorCautionBrush" : "SystemFillColorCriticalBrush");
         }
+    }
+
+    /// <summary>다음 장치 자동 대기가 끝남 (사용자가 멈춤 · 변환기 분리): 실패가 아님</summary>
+    private void ShowWaitEnded()
+    {
+        foreach (StepItem s in _steps) s.Reset();
+        Bar.IsIndeterminate = false;
+        Bar.Value = 0;
+        TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
+        SetState(IcoReady, "다음 장치 대기 종료", (_prevDone.Length > 0 ? $"직전 장치 성공: {_prevDone}\n" : "") + "다음 장치에 케이블 꽂고 전원 켠 뒤 업데이트 시작(F5)", null);
     }
 
     /// <summary>시작 전 문제 · 파일 오류 등: 무엇 · 해결법을 상태 영역에 (모달 창 없이)</summary>

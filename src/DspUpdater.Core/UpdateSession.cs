@@ -29,8 +29,8 @@ public sealed record UpdateOptions
     /// <summary>false면 이미지가 쓰는 섹터만 지움</summary>
     public bool EraseAll { get; init; } = true;
 
-    /// <summary>장치 응답을 기다리는 시간</summary>
-    public int WaitDeviceSeconds { get; init; } = 60;
+    /// <summary>장치 응답을 기다리는 시간. null이면 제한 없음: 응답이 오거나 취소할 때까지 기다림 (연속 작업)</summary>
+    public int? WaitDeviceSeconds { get; init; } = 60;
 
     public int EraseTimeoutMs { get; init; } = 20000;
 
@@ -98,6 +98,12 @@ public sealed class UpdateSession
 
     public int CurrentBaud => _link.BaudRate;
 
+    /// <summary>
+    /// 소요 시간에서 뺄 장치 대기 시간. 제한 없이 기다렸을 때만 셈
+    /// (장치 사이 이동 시간이 몇 분씩 기록에 섞이지 않게)
+    /// </summary>
+    public TimeSpan ExcludedWait { get; private set; }
+
     /// <summary>지금(또는 실패한) 단계</summary>
     public UpdateStage Stage => _stage;
 
@@ -128,6 +134,7 @@ public sealed class UpdateSession
         try
         {
             WaitDevice(ct);
+            if (_opt.WaitDeviceSeconds == null) ExcludedWait = _sw.Elapsed;
             LoadStage1(lspclk, ct);
             SwitchBaud(lspclk, ct);
             LoadKernel(ct);
@@ -160,8 +167,9 @@ public sealed class UpdateSession
 
         Begin(UpdateStage.Done, "완료");
         Report(1, "업데이트 완료");
-        Log(LogLevel.Info, $"완료: {_sw.Elapsed.TotalSeconds:0.0}초, {_link.BaudRate} bps, 재전송 {_dev.Retries}회, CRC32 0x{_image.Crc32:X8}");
-        return new UpdateResult(_sw.Elapsed, _link.BaudRate, _dev.Retries, _image.Crc32, programmed, _stageTimes, _opt.TargetBaud, Agv,
+        TimeSpan elapsed = _sw.Elapsed - ExcludedWait;
+        Log(LogLevel.Info, $"완료: {elapsed.TotalSeconds:0.0}초, {_link.BaudRate} bps, 재전송 {_dev.Retries}회, CRC32 0x{_image.Crc32:X8}");
+        return new UpdateResult(elapsed, _link.BaudRate, _dev.Retries, _image.Crc32, programmed, _stageTimes, _opt.TargetBaud, Agv,
                                 EraseSectors);
     }
 
@@ -204,23 +212,30 @@ public sealed class UpdateSession
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
         int noise = 0;              // 'A'가 아닌 응답 바이트 수: 장치는 켜졌지만 SCI 부트가 아님
+        double noiseAt = 0;         // 마지막으로 받은 시각
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             double t = sw.Elapsed.TotalSeconds;
-            if (t > _opt.WaitDeviceSeconds)
+            if (_opt.WaitDeviceSeconds is int limit && t > limit)
             {
                 if (noise > 0)
                     throw new LinkException("응답은 있으나 부트 모드 아님",
                         "업데이트용 케이블인지 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
-                throw new LinkException($"{_opt.WaitDeviceSeconds}초 동안 장치 응답 없음",
+                throw new LinkException($"{limit}초 동안 장치 응답 없음",
                     "케이블과 COM 포트 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)") { NoResponse = true };
             }
             _link.DiscardInput();
             _link.Write(new[] { (byte)'A' });
             int b = _link.ReadByte(150);
             if (b == 'A') break;
-            if (b >= 0) noise++;
+            if (b >= 0)
+            {
+                noise++;
+                noiseAt = t;
+            }
+            else if (_opt.WaitDeviceSeconds == null && t - noiseAt > 3)
+                noise = 0;          // 오래 기다리는 동안 케이블을 옮기며 생긴 잡음이나 이전 장치의 안내가 남지 않게
             string hint = noise >= 3
                 ? "부트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
                 : t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
