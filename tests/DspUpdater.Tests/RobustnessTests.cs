@@ -196,7 +196,7 @@ public class LinkFaultTests
         var s = new UpdateSession(new SilentLink(), loaders, TestImages.App(0x100), new UpdateOptions { WaitDeviceSeconds = 1 });
         var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
         Assert.Contains("응답 없음", ex.Message);
-        Assert.Contains("부트 점퍼", ex.Fix);
+        Assert.Contains("케이블", ex.Fix);
         Assert.True(ex.NoResponse);
         Assert.False(s.FlashTouched);
     }
@@ -243,7 +243,7 @@ public class LinkFaultTests
         var (dev, s, _) = Sim.Make(new UpdateOptions());
         dev.DropResponses[Cmd.Write] = 100;     // 커널 보내는 중 응답 끊김
         var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
-        Assert.Equal("플래시 커널 보내는 중 통신 끊김", ex.Message);
+        Assert.Equal("로더 보내는 중 통신 끊김", ex.Message);
         Assert.Contains("0x02", ex.Detail);
         Assert.False(s.FlashTouched);
     }

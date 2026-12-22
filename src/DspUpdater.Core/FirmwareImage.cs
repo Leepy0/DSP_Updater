@@ -67,7 +67,7 @@ public sealed class FirmwareImage
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException or EndOfStreamException
                                        or FormatException)
         {
-            throw new InvalidDataException($"파일 손상 또는 잘림 · 다시 빌드한 .out 사용 ({ex.GetType().Name})", ex);
+            throw new InvalidDataException($"파일이 손상됨, 다시 빌드한 .out 사용 ({ex.GetType().Name})", ex);
         }
     }
 
@@ -84,7 +84,7 @@ public sealed class FirmwareImage
         }
         if (data.Length > 0 && data.SkipWhile(b => b is (byte)' ' or (byte)'\r' or (byte)'\n').FirstOrDefault() == (byte)':')
             return ReadIntelHex(data, path);
-        throw new InvalidDataException("지원하지 않는 파일 형식 · hex2000 부트 테이블(-boot -sci8 -b 또는 -a) 또는 Intel HEX(-i) 사용");
+        throw new InvalidDataException("지원하지 않는 파일 형식, hex2000 부트 테이블(-boot -sci8 -b 또는 -a) 또는 Intel HEX(-i) 사용");
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ public sealed class FirmwareImage
             for (int i = 0; i < sec.Words.Length; i++) words[start + (uint)i] = sec.Words[i];
         }
         if (words.Count == 0)
-            throw new InvalidDataException(".out에 플래시(0x3E8000~0x3F7FFF) 기록 섹션 없음 · RAM 빌드가 아닌 플래시 빌드 구성의 .out인지 확인");
+            throw new InvalidDataException(".out에 플래시(0x3E8000~0x3F7FFF) 섹션 없음, 플래시용으로 빌드한 .out인지 확인");
         return new FirmwareImage(words, elf ? ImageFormat.ElfOut : ImageFormat.CoffOut, path, false, skipped);
     }
 
@@ -194,32 +194,32 @@ public sealed class FirmwareImage
         uint[] outside = _words.Keys.Where(a => !F2808.InFlash(a)).Take(3).ToArray();
         if (outside.Length > 0)
             issues.Add(new ImageIssue(true,
-                $"플래시 밖 주소 포함 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}) · 링커 cmd에서 RAM·OTP 섹션 출력 제외 필요"));
+                $"플래시 밖 주소 포함 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}), 링커 cmd에서 RAM과 OTP 섹션 제외 필요"));
         ushort? e0 = WordAt(F2808.EntryPoint), e1 = WordAt(F2808.EntryPoint + 1);
         if (e0 is null || e1 is null)
-            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없음 · 이대로 기록 시 장치 시작 불가"));
+            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없음, 쓰면 장치가 시작 안 됨"));
         else if (!IsLongBranch(e0.Value))
             issues.Add(new ImageIssue(true,
-                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB) 아님 · 기록 시 장치 시작 불가 · codestart 섹션(DSP280x_CodeStartBranch.asm) 확인"));
+                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB)이 아님, 쓰면 장치가 시작 안 됨 (DSP280x_CodeStartBranch.asm 확인)"));
         else
         {
             uint target = ((uint)(e0.Value & 0x3F) << 16) | e1.Value;
             if (!F2808.InFlash(target) && WordAt(target) is null)
-                issues.Add(new ImageIssue(false, $"진입점이 플래시 밖(0x{target:X6})으로 분기 · 의도한 구성인지 확인"));
+                issues.Add(new ImageIssue(false, $"진입점이 플래시 밖(0x{target:X6})으로 분기, 의도한 구성인지 확인"));
         }
         for (uint a = F2808.CsmPwlStart; a <= F2808.CsmPwlEnd; a++)
         {
             ushort? v = WordAt(a);
             if (v is null or 0xFFFF) continue;
             issues.Add(new ImageIssue(true,
-                v == 0 ? "CSM 암호 영역(0x3F7FF8~)에 0x0000 포함 · 기록 시 장치 영구 잠김"
-                       : "CSM 암호 영역(0x3F7FF8~) 0xFFFF 아님 · CSM 미사용 장비라 거부"));
+                v == 0 ? "CSM 암호 영역(0x3F7FF8~)에 0x0000 포함, 쓰면 장치가 영구히 잠김"
+                       : "CSM 암호 영역(0x3F7FF8~)이 0xFFFF가 아님, CSM 암호가 있는 펌웨어는 사용 불가"));
             break;
         }
         if (Skipped.Count > 0)
-            issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개 기록 제외: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
+            issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개 제외: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
         if (!issues.Any(i => i.IsError) && UsedSectors.Count < 4)
-            issues.Add(new ImageIssue(false, $"이미지 사용 섹터 {UsedSectorText} · 나머지 섹터도 삭제 (설정에서 변경)"));
+            issues.Add(new ImageIssue(false, $"펌웨어가 쓰지 않는 섹터도 지움 (사용 섹터: {UsedSectorText})"));
         return issues;
     }
 

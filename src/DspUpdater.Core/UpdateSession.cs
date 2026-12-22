@@ -127,14 +127,14 @@ public sealed class UpdateSession
             ReadAgv(ct);
             if (ConfirmTarget != null && !ConfirmTarget(Agv))
             {
-                Log(LogLevel.Warn, "지우기 전 확인에서 중단 · 장치 변경 없음");
+                Log(LogLevel.Warn, "지우기 전 확인에서 중단, 장치 변경 없음");
                 throw new OperationCanceledException("지우기 전 확인에서 중단");
             }
             int[] erase = PlanErase(sectors, ct);
             EraseSectors = erase.Select(i => F2808.Sectors[i].Name).ToArray();
             if (erase.Length == 0)
             {
-                Log(LogLevel.Info, "장치 플래시가 이 펌웨어와 같음 · 지우기 · 쓰기 생략");
+                Log(LogLevel.Info, "장치에 이미 같은 펌웨어 있음, 지우기와 쓰기 생략");
             }
             else
             {
@@ -167,33 +167,33 @@ public sealed class UpdateSession
         double lspclk = F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1e6;
         var (_, _, err) = F2808.Brr(lspclk, _opt.SafeBaud);
         if (Math.Abs(err) > 2.5)
-            throw new InvalidOperationException($"{_opt.SafeBaud} bps 설정 불가 (오차 {err:0.0}%) · 크리스탈 설정 확인");
+            throw new InvalidOperationException($"{_opt.SafeBaud} bps 설정 불가 (오차 {err:0.0}%), 크리스탈 주파수 설정 확인");
         if (_loaders.Stage1.WordAt(F2808.Stage1ConfigAddr) != F2808.Stage1ConfigMagic)
-            throw new InvalidDataException("1단 로더에 설정 블록(0xB800, 매직 0x5331) 없음 · firmware/stage1 재빌드 필요");
+            throw new InvalidDataException("1단 로더에 설정 블록(0xB800, 매직 0x5331) 없음, firmware/stage1 다시 빌드 필요");
         if (_loaders.Kernel.WordAt(F2808.KernelConfigAddr) != F2808.KernelConfigMagic)
-            throw new InvalidDataException("플래시 커널에 설정 블록(0x8000, 매직 0x4B31) 없음 · firmware/kernel 재빌드 필요");
+            throw new InvalidDataException("플래시 커널에 설정 블록(0x8000, 매직 0x4B31) 없음, firmware/kernel 다시 빌드 필요");
     }
 
     /// <summary>통신 끊김 · 무응답을 단계별 현장 문구로 (무엇 · 할 일)</summary>
     private (string What, string Fix) Friendly(UpdateStage stage) => stage switch
     {
         UpdateStage.LoadStage1 => ("ROM 부트 통신 불안정",
-            "케이블 다시 꽂기 → 장치 전원 재투입 → 다시 시도(F5) · 반복되면 설정 › 고급 설정 › ROM 부트 보율 9,600"),
-        UpdateStage.SwitchBaud => ("1단 로더 응답 없음 (고속 전환 중)",
-            "장치 전원 재투입 → 다시 시도(F5) · 반복되면 설정 › 고급 설정 › 크리스탈 주파수 확인"),
-        UpdateStage.LoadKernel => ("플래시 커널 보내는 중 통신 끊김",
-            "장치 전원 재투입 → 다시 시도(F5) · 반복되면 설정 › 통신 속도 115,200"),
+            "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로"),
+        UpdateStage.SwitchBaud => ("속도 전환 중 응답 없음",
+            "장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 크리스탈 주파수 확인"),
+        UpdateStage.LoadKernel => ("로더 보내는 중 통신 끊김",
+            "장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정에서 통신 속도를 115,200으로"),
         UpdateStage.Erase or UpdateStage.Program or UpdateStage.Verify or UpdateStage.Finalize when FlashTouched =>
             ("펌웨어 쓰는 중 통신 끊김",
-             "케이블 · 부트 점퍼 그대로 두고 장치 전원 재투입 → 다시 시도(F5) · 다시 쓰면 복구됨"),
-        _ => ("장치 응답 없음", "케이블 확인 후 장치 전원 재투입 → 다시 시도(F5)"),
+             "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"),
+        _ => ("장치 응답 없음", "케이블 확인, 장치 전원 껐다 켜고 다시 시도(F5)"),
     };
 
     // ───────────── 0. 장치 대기 (자동 보율 맞춤) ─────────────
 
     private void WaitDevice(CancellationToken ct)
     {
-        Begin(UpdateStage.WaitDevice, "부트 점퍼 꽂은 상태로 장치 전원 켜기");
+        Begin(UpdateStage.WaitDevice, "케이블 꽂은 채 장치 전원 켜기");
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
         int noise = 0;              // 'A'가 아닌 응답 바이트 수: 장치는 켜졌지만 SCI 부트가 아님
@@ -204,10 +204,10 @@ public sealed class UpdateSession
             if (t > _opt.WaitDeviceSeconds)
             {
                 if (noise > 0)
-                    throw new LinkException("장치 응답 있으나 부트 모드 아님 (부트 점퍼 확인)",
-                        "부트 점퍼 꽂기 → 장치 전원 재투입 → 다시 시도(F5) · 앱 펌웨어가 이 포트로 데이터를 보내는 중일 수 있음");
+                    throw new LinkException("응답은 있으나 부트 모드 아님",
+                        "업데이트용 케이블인지 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
                 throw new LinkException($"{_opt.WaitDeviceSeconds}초 동안 장치 응답 없음",
-                    "① 부트 점퍼 꽂힘  ② 장치 전원 켜짐  ③ 케이블 · COM 포트 맞음 확인 → 다시 시도(F5)") { NoResponse = true };
+                    "케이블, 장치 전원, COM 포트 확인 후 다시 시도(F5)") { NoResponse = true };
             }
             _link.DiscardInput();
             _link.Write(new[] { (byte)'A' });
@@ -216,15 +216,15 @@ public sealed class UpdateSession
             if (b >= 0) noise++;
             int left = (int)Math.Ceiling(_opt.WaitDeviceSeconds - t);
             string hint = noise >= 3
-                ? "장치 응답 있으나 부트 모드 아님 · 부트 점퍼 확인 후 전원 재투입"
+                ? "부트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
                 : t >= 10
-                    ? "응답 없음 · 부트 점퍼 · 전원 · 케이블 · COM 포트 확인"
-                    : "케이블 연결 · 부트 점퍼 확인 후 장치 전원 켜기";
-            Report(0, $"{hint} (남은 {left}초)");
+                    ? "응답 없음, 케이블과 장치 전원과 COM 포트 확인"
+                    : "케이블 꽂은 채 장치 전원 켜기";
+            Report(0, hint);
         }
         // 응답이 늦게 와서 'A'를 한 번 더 보냈다면 ROM이 그것을 키 바이트로 받아 echo함 → 이 상태로는 1단 로더가 안 들어감
         if (_link.ReadByte(30) >= 0)
-            throw new LinkException("ROM 부트 동기 실패 (응답 지연)", "장치 전원 재투입 → 다시 시도(F5)");
+            throw new LinkException("ROM 부트 응답 지연", "장치 전원 껐다 켜고 다시 시도(F5)");
         _link.DiscardInput();
         Log(LogLevel.Info, $"ROM 부트로더 응답 ({_opt.RomBaud} bps)");
     }
@@ -233,18 +233,18 @@ public sealed class UpdateSession
 
     private void LoadStage1(double lspclkHz, CancellationToken ct)
     {
-        Begin(UpdateStage.LoadStage1, "1단 로더 보내는 중");
+        Begin(UpdateStage.LoadStage1, "로더 보내는 중");
         int div = F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz);
         var (brr, actual, err) = F2808.Brr(lspclkHz, _opt.SafeBaud);
         if (Math.Abs(err) > 2.5)
-            throw new InvalidOperationException($"{_opt.SafeBaud} bps 설정 불가 (오차 {err:0.0}%) · 크리스탈 설정 확인");
+            throw new InvalidOperationException($"{_opt.SafeBaud} bps 설정 불가 (오차 {err:0.0}%), 크리스탈 주파수 설정 확인");
 
         // 1단 로더 설정 블록 패치 (원본은 그대로 두고 복사본에)
         var stage1 = BootTable.Parse(_loaders.Stage1.ToStream());
         ushort sysMHz = (ushort)Math.Round(F2808.SysclkMHz(_opt.OscMHz, div));
         if (stage1.WordAt(F2808.Stage1ConfigAddr) != F2808.Stage1ConfigMagic ||
             !stage1.TryPatch(F2808.Stage1ConfigAddr + 1, new[] { (ushort)div, (ushort)0, brr }))
-            throw new InvalidDataException("1단 로더에 설정 블록(0xB800, 매직 0x5331) 없음 · firmware/stage1 재빌드 필요");
+            throw new InvalidDataException("1단 로더에 설정 블록(0xB800, 매직 0x5331) 없음, firmware/stage1 다시 빌드 필요");
         // 1단 로더 v1.1+: 설정 블록 5번째 워드 = SYSCLK MHz (타이머 기준). 옛 로더는 이 자리가 없음
         stage1.TryPatch(F2808.Stage1ConfigAddr + 4, new[] { sysMHz });
         Log(LogLevel.Info, $"PLL DIV={div} (SYSCLK {F2808.SysclkMHz(_opt.OscMHz, div):0.#} MHz), 안전 보율 BRR={brr} ({actual:0} bps)");
@@ -255,7 +255,7 @@ public sealed class UpdateSession
             if ((i & 31) == 0)
             {
                 ct.ThrowIfCancellationRequested();
-                Report((double)i / stream.Length, $"1단 로더 보내는 중 {i}/{stream.Length} 바이트");
+                Report((double)i / stream.Length, $"로더 보내는 중 {i}/{stream.Length} 바이트");
             }
             _link.Write(stream.AsSpan(i, 1));
             int echo = _link.ReadByte(500);
@@ -263,7 +263,7 @@ public sealed class UpdateSession
             {
                 Log(LogLevel.Error, echo < 0 ? $"ROM echo 없음 ({i}번째 바이트)" : $"ROM echo 불일치 ({i}번째 바이트, 보냄 0x{stream[i]:X2}, 받음 0x{echo:X2})");
                 throw new LinkException(echo < 0 ? "ROM 부트 응답 끊김" : "ROM 부트 통신 불안정",
-                    "케이블 다시 꽂기 → 장치 전원 재투입 → 다시 시도(F5) · 반복되면 설정 › 고급 설정 › ROM 부트 보율 9,600");
+                    "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로");
             }
         }
 
@@ -271,7 +271,7 @@ public sealed class UpdateSession
         int ready = -1;
         var sw = Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < 2000 && ready != 0xC3) ready = _link.ReadByte(200);
-        if (ready != 0xC3) Log(LogLevel.Warn, "1단 로더 시작 신호(0xC3) 못 받음 · 안전 보율로 확인");
+        if (ready != 0xC3) Log(LogLevel.Warn, $"1단 로더 시작 신호(0xC3) 못 받음, {_opt.SafeBaud} bps로 확인");
         Log(LogLevel.Info, $"1단 로더 실행 ({stream.Length} 바이트, {Elapsed(UpdateStage.LoadStage1):0.0}초)");
     }
 
@@ -279,14 +279,14 @@ public sealed class UpdateSession
 
     private void SwitchBaud(double lspclkHz, CancellationToken ct)
     {
-        Begin(UpdateStage.SwitchBaud, "고속 통신으로 전환 중");
+        Begin(UpdateStage.SwitchBaud, "통신 속도 전환 중");
         Thread.Sleep(30);   // PLL 잠금 · BRR 변경 대기
         _link.SetBaud(_opt.SafeBaud);
         _link.DiscardInput();
         var (role, _, _) = _dev.Ping(300, 6, ct);
         if (role == 2)
-            throw new LinkException("이전 업데이트의 플래시 커널이 아직 실행 중", "장치 전원 재투입 → 다시 시도(F5)");
-        if (role != 1) throw new LinkException($"1단 로더가 아닌 장치 응답 (role {role})", "장치 전원 재투입 → 다시 시도(F5)");
+            throw new LinkException("이전 업데이트의 플래시 커널이 아직 실행 중", "장치 전원 껐다 켜고 다시 시도(F5)");
+        if (role != 1) throw new LinkException($"1단 로더가 아닌 장치 응답 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
         Report(0.5, $"{_opt.SafeBaud} bps 연결");
 
         if (_opt.TargetBaud > _opt.SafeBaud)
@@ -295,11 +295,11 @@ public sealed class UpdateSession
             var (safeBrr, _, _) = F2808.Brr(lspclkHz, _opt.SafeBaud);
             if (Math.Abs(err) > 2.5)
             {
-                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 오차 큼 ({err:0.0}%) → {_opt.SafeBaud} bps 사용");
+                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 오차 {err:0.0}%, {_opt.SafeBaud} bps 사용");
             }
             else if (!TryBaud(_opt.TargetBaud, brr, _opt.SafeBaud, safeBrr, ct))
             {
-                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 통신 실패 → {_opt.SafeBaud} bps로 진행 · 트랜시버 상한 확인 필요");
+                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 통신 실패, {_opt.SafeBaud} bps로 진행");
             }
         }
         Log(LogLevel.Info, $"통신 속도 {_link.BaudRate} bps");
@@ -320,7 +320,7 @@ public sealed class UpdateSession
         catch (LinkException)
         {
             // BAUD 응답 없음: 장치가 전환했는지 모름. 전환했다면 1초 유예 뒤 스스로 복귀
-            Log(LogLevel.Warn, $"{baud} bps 전환 응답 없음 · {fallback} bps로 확인");
+            Log(LogLevel.Warn, $"{baud} bps 전환 응답 없음, {fallback} bps로 확인");
             Thread.Sleep(1300);
             _dev.Ping(300, 6, ct);
             return false;
@@ -334,7 +334,7 @@ public sealed class UpdateSession
         }
         catch (LinkException)
         {
-            Log(LogLevel.Warn, $"{baud} bps 응답 없음 · {fallback} bps로 되돌림");
+            Log(LogLevel.Warn, $"{baud} bps 응답 없음, {fallback} bps로 되돌림");
         }
         try
         {
@@ -353,13 +353,13 @@ public sealed class UpdateSession
 
     private void LoadKernel(CancellationToken ct)
     {
-        Begin(UpdateStage.LoadKernel, "플래시 커널 보내는 중");
+        Begin(UpdateStage.LoadKernel, "로더 보내는 중");
         // 커널 설정 블록: 실제 SYSCLK(kHz) → Flash API 스케일 계수. 틀리면 플래시 타이밍이 어긋나므로 필수
         BootTable k = BootTable.Parse(_loaders.Kernel.ToStream());
         uint khz = (uint)Math.Round(F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1000);
         if (k.WordAt(F2808.KernelConfigAddr) != F2808.KernelConfigMagic ||
             !k.TryPatch(F2808.KernelConfigAddr + 1, new[] { (ushort)khz, (ushort)(khz >> 16) }))
-            throw new InvalidDataException("플래시 커널에 설정 블록(0x8000, 매직 0x4B31) 없음 · firmware/kernel 재빌드 필요");
+            throw new InvalidDataException("플래시 커널에 설정 블록(0x8000, 매직 0x4B31) 없음, firmware/kernel 다시 빌드 필요");
         int total = k.TotalWords, done = 0;
         foreach (Block b in k.Blocks)
         {
@@ -368,7 +368,7 @@ public sealed class UpdateSession
                 int n = Math.Min(Frame.MaxDataWords, b.Words.Length - off);
                 _dev.WriteRam(b.Address + (uint)off, b.Words.AsSpan(off, n), ct);
                 done += n;
-                Report((double)done / total, $"플래시 커널 보내는 중 {done * 2 / 1024.0:0.0}/{total * 2 / 1024.0:0.0} KB");
+                Report((double)done / total, $"로더 보내는 중 {done * 2 / 1024.0:0.0}/{total * 2 / 1024.0:0.0} KB");
             }
         }
         try
@@ -382,7 +382,7 @@ public sealed class UpdateSession
         }
         Thread.Sleep(50);
         var (role, major, minor) = _dev.Ping(300, 6, ct);
-        if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 재투입 → 다시 시도(F5)");
+        if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
         string api = _dev.LastPingExtra is ushort v ? $", Flash API 0x{v:X4}" : "";
         Log(LogLevel.Info, $"플래시 커널 v{major}.{minor} 실행 ({total} 워드, {Elapsed(UpdateStage.LoadKernel):0.0}초{api})");
     }
@@ -399,16 +399,16 @@ public sealed class UpdateSession
         }
         catch (DeviceException de) when (de.StatusCode == Status.BadCommand)
         {
-            Log(LogLevel.Warn, "AGV TYPE·ID 미확인 · 커널이 EEPROM 읽기 미지원 (로더 갱신 필요)");
+            Log(LogLevel.Warn, "AGV TYPE, ID 모름: 로더가 EEPROM 읽기를 지원하지 않음");
         }
         catch (DeviceException de)
         {
-            Log(LogLevel.Warn, $"AGV TYPE·ID 미확인 · EEPROM 읽기 오류 ({de.Message})");
+            Log(LogLevel.Warn, $"AGV TYPE, ID 모름: EEPROM 읽기 오류 ({de.Message})");
         }
         catch (LinkException le)
         {
             // 플래시를 건드리기 전이라 계속 진행. 링크가 정말 끊겼으면 다음 단계(섹터 비교)에서 멈춤
-            Log(LogLevel.Warn, $"AGV TYPE·ID 미확인 · EEPROM 응답 없음 ({le.Message})");
+            Log(LogLevel.Warn, $"AGV TYPE, ID 모름: EEPROM 응답 없음 ({le.Message})");
         }
     }
 
@@ -429,7 +429,7 @@ public sealed class UpdateSession
             uint expected = Crc.Crc32Words(SectorImage(s));
             uint actual = _dev.Crc32(start, F2808.SectorWords, 15000, ct);
             if (actual != expected) differ.Add(s);
-            Log(LogLevel.Info, $"섹터 {name}: {(actual == expected ? "같음 → 건너뜀" : "다름")}");
+            Log(LogLevel.Info, $"섹터 {name}: {(actual == expected ? "같음, 건너뜀" : "다름")}");
         }
         if (differ.Count == 0) return [];
         const int a = 3;
@@ -458,9 +458,9 @@ public sealed class UpdateSession
         {
             ct.ThrowIfCancellationRequested();
             var (name, _, mask) = F2808.Sectors[sectors[i]];
-            Report((double)i / sectors.Length, $"섹터 {name} 지우는 중 ({i + 1}/{sectors.Length}) · 전원 · 케이블 분리 금지");
+            FlashTouched = true;     // 보고보다 먼저: 지우는 동안 화면에 전원 차단 금지 경고가 떠 있어야 함
+            Report((double)i / sectors.Length, $"섹터 {name} 지우는 중 ({i + 1}/{sectors.Length})");
             var t = Stopwatch.StartNew();
-            FlashTouched = true;
             try
             {
                 _dev.Erase(mask, _opt.EraseTimeoutMs, CancellationToken.None);
@@ -469,21 +469,21 @@ public sealed class UpdateSession
             {
                 // USB-시리얼이 빠지면 커널 응답을 확인할 수 없음: 장치는 아직 지우는 중일 수 있으므로 바로 전원을 끄라고 하지 않음
                 Log(LogLevel.Error, $"섹터 {name} 지우는 중 COM 포트 끊김 ({io.Message})");
-                throw new LinkException("지우는 중 USB 변환기 분리 · 장치는 아직 지우는 중일 수 있음",
-                    $"{EraseHoldSeconds}초 동안 장치 전원 끄지 말 것 → 변환기 다시 꽂기 → 장치 전원 재투입 → 다시 시도(F5)", io.Message)
+                throw new LinkException("지우는 중 USB 변환기 분리됨, 장치는 아직 지우는 중일 수 있음",
+                    $"{EraseHoldSeconds}초 동안 장치 전원 끄지 말 것\n그다음 변환기 다시 꽂고, 장치 전원 껐다 켜고 다시 시도(F5)", io.Message)
                     { HoldPowerSeconds = EraseHoldSeconds };
             }
             catch (LinkException le)
             {
-                Log(LogLevel.Error, $"섹터 {name} 지우기 응답 없음 ({le.Message}) · 커널 응답 기다림");
+                Log(LogLevel.Error, $"섹터 {name} 지우기 응답 없음 ({le.Message}), 커널 응답 기다림");
                 if (!WaitKernelAlive(name)) throw;
-                Log(LogLevel.Warn, $"커널 응답 확인 · 섹터 {name} 다시 지움");
+                Log(LogLevel.Warn, $"커널 응답 확인, 섹터 {name} 다시 지움");
                 _dev.Erase(mask, _opt.EraseTimeoutMs, CancellationToken.None);
             }
             catch (DeviceException de) when (de.CsmLocked)
             {
-                throw new LinkException("장치 보안(CSM) 잠김 · 이 프로그램으로 지울 수 없음",
-                    "장치 전원 재투입 · JTAG로 CSM 상태 확인 필요", de.Message);
+                throw new LinkException("장치가 CSM 암호로 잠겨 지울 수 없음",
+                    "장치 전원 껐다 켜기, JTAG로 CSM 상태 확인 필요", de.Message);
             }
             Log(LogLevel.Info, $"섹터 {name} 지움 {t.Elapsed.TotalSeconds:0.00}초");
         }
@@ -498,7 +498,7 @@ public sealed class UpdateSession
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed.TotalSeconds < _opt.EraseRecoverSeconds)
         {
-            Report(0, $"섹터 {sector} 지우기 응답 기다리는 중 · 전원 끄지 말 것 ({_opt.EraseRecoverSeconds - (int)sw.Elapsed.TotalSeconds}초)");
+            Report(0, $"섹터 {sector} 지우기 응답 기다리는 중, 전원 끄지 말 것 ({_opt.EraseRecoverSeconds - (int)sw.Elapsed.TotalSeconds}초)");
             try
             {
                 var (role, _, _) = _dev.Ping(500, 0, CancellationToken.None);
@@ -510,7 +510,7 @@ public sealed class UpdateSession
             Thread.Sleep(1000);
         }
         throw new LinkException($"섹터 {sector} 지우기 중 장치 응답 끊김",
-            "지금은 전원을 꺼도 됨 · 케이블 · 부트 점퍼 그대로 두고 장치 전원 재투입 → 다시 시도(F5)");
+            "이제 전원 꺼도 됨\n케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
     }
 
     // ───────────── 5. 쓰기 ─────────────
@@ -535,7 +535,7 @@ public sealed class UpdateSession
 
     private void Verify(CancellationToken ct)
     {
-        Begin(UpdateStage.Verify, "CRC 검증 중");
+        Begin(UpdateStage.Verify, "검증 중");
         var regions = SplitAroundEntry(_image.Segments).ToList();
         for (int i = 0; i < regions.Count; i++)
         {
@@ -543,10 +543,10 @@ public sealed class UpdateSession
             uint expected = Crc.Crc32Words(r.Words);
             uint actual = _dev.Crc32(r.Address, (uint)r.Words.Length, 15000, ct);
             if (actual != expected)
-                throw new LinkException("쓴 내용 확인(CRC) 실패 · 장치 펌웨어 불완전",
-                    "케이블 · 부트 점퍼 그대로, 장치 전원 재투입 → 다시 시도(F5) · 2번 넘게 반복되면 설정 › 통신 속도 115,200 또는 USB 변환기 교체",
+                throw new LinkException("쓴 내용이 파일과 다름 (CRC 불일치)",
+                    "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정에서 통신 속도를 115,200으로 바꾸거나 USB 변환기 교체",
                     $"검증 실패: 0x{r.Address:X6}부터 {r.Words.Length} 워드 CRC 불일치 (기대 0x{expected:X8}, 장치 0x{actual:X8})");
-            Report((double)(i + 1) / regions.Count, $"CRC 검증 {i + 1}/{regions.Count}");
+            Report((double)(i + 1) / regions.Count, $"검증 중 {i + 1}/{regions.Count}");
         }
         Log(LogLevel.Info, $"CRC 검증 통과 ({regions.Count}개 구간)");
     }
@@ -561,8 +561,8 @@ public sealed class UpdateSession
         _dev.Program(F2808.EntryPoint, entry, 2000, CancellationToken.None);
         uint crc = _dev.Crc32(F2808.EntryPoint, 2, 2000, CancellationToken.None);
         if (crc != Crc.Crc32Words(entry))
-            throw new LinkException("진입점 확인(CRC) 실패 · 장치 펌웨어 불완전",
-                "케이블 · 부트 점퍼 그대로, 장치 전원 재투입 → 다시 시도(F5)", $"진입점 CRC 불일치 (기대 0x{Crc.Crc32Words(entry):X8}, 장치 0x{crc:X8})");
+            throw new LinkException("진입점이 파일과 다름 (CRC 불일치)",
+                "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)", $"진입점 CRC 불일치 (기대 0x{Crc.Crc32Words(entry):X8}, 장치 0x{crc:X8})");
         Report(1, "진입점 기록 완료");
     }
 
