@@ -704,7 +704,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 설정 · 로더 문제는 장치 전원을 켜기 전에 알림
+        // 설정 · 로더 문제는 장치를 기다리기 전에 알림
         try
         {
             new UpdateSession(new NullLink(), loaders, _image, opt).CheckSetup();
@@ -809,7 +809,7 @@ public partial class MainWindow : Window
             {
                 // 다음 장치 자동 대기 중 시간 초과: 실패가 아니라 대기 종료
                 foreach (StepItem s in _steps) s.Reset();
-                SetState(IcoReady, "다음 장치 대기 종료", (_prevDone.Length > 0 ? $"직전 장치 성공: {_prevDone}\n" : "") + "다음 장치에 케이블 연결 후 업데이트 시작(F5)", null);
+                SetState(IcoReady, "다음 장치 대기 종료", (_prevDone.Length > 0 ? $"직전 장치 성공: {_prevDone}\n" : "") + "다음 장치에 케이블 꽂고 전원 켠 뒤 업데이트 시작(F5)", null);
             }
             else
             {
@@ -1021,9 +1021,9 @@ public partial class MainWindow : Window
             M1.Text = $"{Math.Ceiling(left):0}초";
             if (_autoRun && _prevDone.Length > 0)
                 SetState(IcoPower, $"다음 장치 대기 ({_chainCount + 1}번째)",
-                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 케이블 꽂고 전원 켜기\n{p.Message}", null);
+                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 전원 끈 채 케이블 꽂고 전원 켜기\n{p.Message}", null);
             else
-                SetState(IcoPower, "케이블 꽂고 장치 전원 켜기", p.Message, null);
+                SetState(IcoSync, "장치 연결 중", p.Message, null);
             return;
         }
         Bar.Value = p.Overall;
@@ -1066,7 +1066,7 @@ public partial class MainWindow : Window
             SetState(IcoWarn, "COM 포트 없음", "USB-시리얼 변환기 꽂기", "SystemFillColorCautionBrush");
         else
             SetState(IcoReady, "업데이트 준비됨",
-                "1. 케이블 연결\n2. 업데이트 시작(F5)\n3. 장치 전원 켜기", null);
+                "1. 장치 전원 끈 채 케이블 연결\n2. 장치 전원 켜기\n3. 업데이트 시작(F5)", null);
 
         UpdateMetricsIdleSide();
         FilePath.Text = _image == null ? "" : FilePath.Text;
