@@ -14,7 +14,7 @@ public sealed class SimulatedDevice : ISerialLink
 
     private readonly double _oscMHz;
     private readonly uint _stage1Entry, _kernelEntry;
-    private readonly Queue<(byte B, double Baud)> _out = new();
+    private readonly Queue<(byte B, double Baud, double ReadyMs)> _out = new();
     private readonly List<byte> _romStream = new();
     private readonly List<byte> _rx = new();
     private readonly Dictionary<uint, ushort> _ram = new();
@@ -23,8 +23,9 @@ public sealed class SimulatedDevice : ISerialLink
     private double _prevBaud;
     private bool _baudProbation;
     private double _probationStartMs;
-    private int _lastSeq = -1;
-    private byte[]? _lastResponse;
+    private readonly List<(byte Seq, byte[] Resp)> _kept = new();     // proto.c RESP_KEEP: 커널 8개, 1단 로더 1개
+    private double _busyUntilMs;
+    private int _frames;
     private int _pcBaud = 9600;
     private double _lspclk;
     private int _responses;
@@ -73,6 +74,26 @@ public sealed class SimulatedDevice : ISerialLink
     /// <summary>CSM 잠김 흉내 (ERASE · PROG가 Flash 오류 0xC5)</summary>
     public bool CsmLocked { get; set; }
 
+    /// <summary>커널 부 버전. 1이면 쓰는 동안 받지 못하는 옛 커널 (그 사이 온 프레임은 사라짐)</summary>
+    public byte KernelMinor { get; set; } = 2;
+
+    /// <summary>v1.2 커널인데도 쓰는 동안 온 프레임을 잃음 (실보드에서 RX FIFO가 넘치는 경우 흉내)</summary>
+    public bool LoseFramesWhileBusy { get; set; }
+
+    /// <summary>워드당 쓰기 시간 (가상 µs, 데이터시트 일반값 50)</summary>
+    public double ProgramUsPerWord { get; set; }
+
+    /// <summary>PROG 요청을 n번에 한 번 버림 (블록 유실 시험)</summary>
+    public int DropEveryNthProgram { get; set; }
+
+    /// <summary>ROM이 한 번에 받을 수 있는 바이트 수. 넘는 바이트는 잃음 (0 = 제한 없음)</summary>
+    public int RomMaxBurst { get; set; }
+
+    /// <summary>지금까지 가장 많이 겹친 블록 수 (쓰는 중 + 대기)</summary>
+    public int MaxQueuedPrograms { get; private set; }
+
+    private readonly Queue<double> _programEnds = new();
+
     /// <summary>섹터당 지우기 시간 (가상 ms)</summary>
     public double EraseMs { get; set; } = 0;
 
@@ -120,7 +141,10 @@ public sealed class SimulatedDevice : ISerialLink
         Tick();
         while (_out.Count > 0)
         {
-            var (b, baud) = _out.Dequeue();
+            var (b, baud, ready) = _out.Peek();
+            if (ready > NowMs + Math.Max(1, timeoutMs)) break;      // 장치가 아직 쓰는 중
+            _out.Dequeue();
+            NowMs = Math.Max(NowMs, ready);
             NowMs += 10000.0 / Math.Max(1, baud);
             if (Match(baud, _pcBaud) && baud <= MaxBaudDeviceToPc) return b;
         }
@@ -131,7 +155,7 @@ public sealed class SimulatedDevice : ISerialLink
 
     private void Send(params byte[] bytes)
     {
-        foreach (byte b in bytes) _out.Enqueue((b, _devBaud));
+        foreach (byte b in bytes) _out.Enqueue((b, _devBaud, _busyUntilMs));
     }
 
     /// <summary>true면 보낸 바이트 수 ÷ 보율만큼 실제로 기다림 (시연용)</summary>
@@ -144,6 +168,7 @@ public sealed class SimulatedDevice : ISerialLink
         NowMs += data.Length * 10000.0 / Math.Max(1, _pcBaud);
         Tick();
         if (!Match(_pcBaud, _devBaud)) return;    // 장치가 못 알아들음 (잡음으로 버려짐)
+        if (_mode == Mode.RomStream && RomMaxBurst > 0 && data.Length > RomMaxBurst) data = data[..RomMaxBurst];
         foreach (byte b in data) Receive(b);
     }
 
@@ -236,10 +261,13 @@ public sealed class SimulatedDevice : ISerialLink
             Unplugged = true;
             return;
         }
+        if (_busyUntilMs > NowMs && (KernelMinor < 2 || LoseFramesWhileBusy)) return;
+        if (cmd == Cmd.Program && DropEveryNthProgram > 0 && ++_frames % DropEveryNthProgram == 0) return;
         // PING · BAUD는 다시 실행해도 같음 (BAUD 응답을 잃으면 장치가 복귀한 뒤 재전송이 다시 전환해야 함)
-        if (seq == _lastSeq && _lastResponse != null && cmd is not (Cmd.Ping or Cmd.Baud))
+        int kept = _kept.FindIndex(k => k.Seq == seq);
+        if (kept >= 0 && cmd is not (Cmd.Ping or Cmd.Baud))
         {
-            Respond(cmd, _lastResponse);
+            Respond(cmd, _kept[kept].Resp);
             return;
         }
         var r = new List<byte>();
@@ -248,8 +276,8 @@ public sealed class SimulatedDevice : ISerialLink
         switch (cmd)
         {
             case Cmd.Ping:
-                // stage1 v1.1 / kernel v1.1 + Flash API 버전
-                r.AddRange(new byte[] { Status.Ok, (byte)(kernel ? 2 : 1), 1, 1 });
+                // stage1 v1.1 / kernel v1.2 + Flash API 버전
+                r.AddRange(new byte[] { Status.Ok, (byte)(kernel ? 2 : 1), 1, kernel ? KernelMinor : (byte)1 });
                 if (kernel) Frame.PutU16(r, FlashApiVersion);
                 break;
             case Cmd.Write when !kernel:
@@ -270,6 +298,7 @@ public sealed class SimulatedDevice : ISerialLink
                 {
                     if (Frame.U32(p, 0) != _kernelEntry) throw new InvalidOperationException("커널 진입점이 아님");
                     _mode = Mode.Kernel;
+                    _kept.Clear();
                 };
                 break;
             case Cmd.Baud:
@@ -323,6 +352,10 @@ public sealed class SimulatedDevice : ISerialLink
                     if (Flash[idx] != want) st = Status.VerifyError;
                 }
                 ProgramCount++;
+                while (_programEnds.TryPeek(out double end) && end <= NowMs) _programEnds.Dequeue();
+                _busyUntilMs = Math.Max(NowMs, _busyUntilMs) + n * ProgramUsPerWord / 1000;
+                _programEnds.Enqueue(_busyUntilMs);
+                MaxQueuedPrograms = Math.Max(MaxQueuedPrograms, _programEnds.Count);
                 r.AddRange(FlashResult(st, 0));
                 break;
             }
@@ -352,15 +385,16 @@ public sealed class SimulatedDevice : ISerialLink
             }
             case Cmd.Reset when kernel:
                 r.Add(Status.Ok);
-                after = () => { _mode = Mode.Rom; _romStream.Clear(); };
+                after = () => { _mode = Mode.Rom; _romStream.Clear(); _kept.Clear(); };
                 break;
             default:
                 r.Add(Status.BadCommand);
                 break;
         }
         byte[] resp = Frame.Build((byte)(cmd | 0x80), seq, r.ToArray(), response: true);
-        _lastSeq = seq;
-        _lastResponse = resp;
+        if (kept >= 0) _kept.RemoveAt(kept);
+        _kept.Add((seq, resp));
+        if (_kept.Count > (kernel && KernelMinor >= 2 ? 8 : 1)) _kept.RemoveAt(0);
         Respond(cmd, resp);
         after?.Invoke();
     }

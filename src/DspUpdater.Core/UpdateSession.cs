@@ -11,6 +11,12 @@ public sealed record UpdateOptions
     /// <summary>ROM SCI 부트 단계 보율 (자동 보율 맞춤, TI 권장 저속)</summary>
     public int RomBaud { get; init; } = 19200;
 
+    /// <summary>
+    /// 1단 로더를 보낼 때 echo를 묶어 확인하는 바이트 수. 1이면 한 바이트마다 echo를 기다림(변환기 지연이 바이트 수만큼 쌓임).
+    /// ROM은 FIFO 없이 받으므로 보율 오차(최대 2.5%)로 밀리는 양이 한 바이트를 넘지 않게 32로 제한
+    /// </summary>
+    public int RomEchoWindow { get; init; } = 32;
+
     /// <summary>PLL을 올린 직후 쓰는 보율 (어떤 RS232 트랜시버로도 동작)</summary>
     public int SafeBaud { get; init; } = 115200;
 
@@ -73,6 +79,7 @@ public sealed class UpdateSession
     private readonly Dictionary<UpdateStage, TimeSpan> _stageTimes = new();
     private UpdateStage _stage;
     private TimeSpan _stageStart;
+    private int _programWindow = 1;     // 커널 v1.2+는 쓰는 동안 다음 블록을 받음 (LoadKernel에서 정함)
 
     public UpdateSession(ISerialLink link, LoaderSet loaders, FirmwareImage image, UpdateOptions opt,
                          IProgress<UpdateProgress>? progress = null, Action<LogLevel, string>? log = null)
@@ -250,6 +257,7 @@ public sealed class UpdateSession
         Log(LogLevel.Info, $"PLL DIV={div} (SYSCLK {F2808.SysclkMHz(_opt.OscMHz, div):0.#} MHz), 안전 보율 BRR={brr} ({actual:0} bps)");
 
         byte[] stream = stage1.ToStream();
+        int window = Math.Clamp(_opt.RomEchoWindow, 1, 32);
         for (int i = 0; i < stream.Length; i++)
         {
             if ((i & 31) == 0)
@@ -257,7 +265,7 @@ public sealed class UpdateSession
                 ct.ThrowIfCancellationRequested();
                 Report((double)i / stream.Length, $"1단 로더 보내는 중 {i}/{stream.Length} 바이트");
             }
-            _link.Write(stream.AsSpan(i, 1));
+            if (i % window == 0) _link.Write(stream.AsSpan(i, Math.Min(window, stream.Length - i)));
             int echo = _link.ReadByte(500);
             if (echo != stream[i])
             {
@@ -383,6 +391,7 @@ public sealed class UpdateSession
         Thread.Sleep(50);
         var (role, major, minor) = _dev.Ping(300, 6, ct);
         if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 재투입 → 다시 시도(F5)");
+        _programWindow = major > 1 || minor >= 2 ? DeviceClient.ProgramWindow : 1;
         string api = _dev.LastPingExtra is ushort v ? $", Flash API 0x{v:X4}" : "";
         Log(LogLevel.Info, $"플래시 커널 v{major}.{minor} 실행 ({total} 워드, {Elapsed(UpdateStage.LoadKernel):0.0}초{api})");
     }
@@ -519,14 +528,11 @@ public sealed class UpdateSession
     {
         Begin(UpdateStage.Program, "펌웨어 쓰는 중");
         int total = Math.Max(1, chunks.Sum(c => c.Words.Length)), done = 0;
-        foreach (Block c in chunks)
+        _dev.ProgramAll(chunks, _programWindow, c =>
         {
-            ct.ThrowIfCancellationRequested();
-            double frameMs = (c.Words.Length * 2 + 12) * 10_000.0 / _link.BaudRate;
-            _dev.Program(c.Address, c.Words, (int)(frameMs * 2) + 1500, ct);
             done += c.Words.Length;
             Report((double)done / total, $"펌웨어 쓰는 중 {done * 2 / 1024.0:0.0}/{total * 2 / 1024.0:0.0} KB");
-        }
+        }, () => Log(LogLevel.Warn, "연속 전송 중 블록 유실 반복 → 한 블록씩 확인하며 계속"), ct);
         Log(LogLevel.Info, $"{done} 워드 기록 ({Elapsed(UpdateStage.Program):0.0}초, 빈 블록 건너뜀)");
         return done;
     }
@@ -608,14 +614,16 @@ public sealed class UpdateSession
 
     private void Estimate(int programWords, int sectorCount)
     {
-        double rom = _loaders.Stage1.ToStream().Length * 2 * 10.0 / _opt.RomBaud + 0.002 * _loaders.Stage1.ToStream().Length;
+        // ROM: 묶음마다 보내기 + 마지막 echo 1바이트 + 변환기 지연(약 2 ms, FTDI 기본 설정이면 최대 16 ms)
+        int romBytes = _loaders.Stage1.ToStream().Length, romWindow = Math.Clamp(_opt.RomEchoWindow, 1, 32);
+        double rom = romBytes * 10.0 / _opt.RomBaud + Math.Ceiling((double)romBytes / romWindow) * (10.0 / _opt.RomBaud + 0.002);
         double baud = Math.Max(_opt.SafeBaud, _opt.TargetBaud);
         _weights[UpdateStage.WaitDevice] = 0.5;
         _weights[UpdateStage.LoadStage1] = rom;
         _weights[UpdateStage.SwitchBaud] = 0.3;
         _weights[UpdateStage.LoadKernel] = _loaders.Kernel.TotalWords * 2 * 10.0 / baud + 0.2;
         _weights[UpdateStage.Erase] = sectorCount * 2.0 + 0.2;
-        _weights[UpdateStage.Program] = programWords * 2 * 10.0 / baud + programWords * 50e-6 + programWords / 512.0 * 0.01;
+        _weights[UpdateStage.Program] = Math.Max(programWords * 2 * 10.0 / baud, programWords * 50e-6) + 0.2;   // 받으면서 씀: 느린 쪽이 시간을 정함
         _weights[UpdateStage.Verify] = 0.5;
         _weights[UpdateStage.Finalize] = 0.1;
     }

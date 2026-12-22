@@ -1,5 +1,5 @@
 /*
- * DSP Updater 플래시 커널 (RAM 0x8000~0xB7FF, 1단 로더가 적재)
+ * DSP Updater 플래시 커널 (RAM 0x8000~0xA7FF, 수신 링 0xA800~0xB7FF, 1단 로더가 적재)
  *
  * PING / BAUD / ERASE / PROG / CRC / RESET / EEREAD (docs/protocol.md).
  * TI F280x Flash API (SPRC193, Flash2808 라이브러리)를 RAM에서 실행한다.
