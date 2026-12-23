@@ -21,7 +21,8 @@ public partial class ParameterWindow : Window
 {
     public static string BackupDir => Path.Combine(Path.GetDirectoryName(AppSettings.LogDir)!, "eeprom");
 
-    private readonly ParameterSession _session;
+    private readonly ParameterSession? _session;    // null이면 장치 없이 미리 값만 정하는 창
+    private readonly ParamPreset _preset = ParamPreset.Empty;
     private readonly Action<LogLevel, string> _log;
     private ushort[] _words;
     private List<ParamRow> _rows = [];
@@ -44,6 +45,42 @@ public partial class ParameterWindow : Window
         _words = words;
         _log = log;
         ShowWords();
+        InitKeys();
+    }
+
+    /// <summary>업데이트할 때마다 넣을 값을 미리 정하는 창. 채운 칸만 적용되고 빈 칸은 장치 값 그대로</summary>
+    public ParameterWindow(ParamPreset preset, Action<LogLevel, string> log)
+    {
+        InitializeComponent();
+        _preset = preset;
+        _words = [];
+        _log = log;
+        Title = "업데이트 후 적용할 값";
+        DeviceText.Text = "업데이트 후 적용할 값";
+        NoteText.Text = (preset.NewApp ? "새 앱" : "레거시 앱") + " 기준 이름과 범위, AGV ID는 장치마다 달라 제외";
+        BackupButton.Visibility = Visibility.Collapsed;
+        UndoButton.Content = "모두 비우기";
+        UndoButton.ToolTip = "모든 칸 비우기";
+        CloseButton.Content = "취소";
+        _rows = ParamPreset.Table(preset.NewApp).Select(d => new ParamRow(d, 0, blank: true, optional: true)).ToList();
+        foreach (ParamRow r in _rows)
+        {
+            if (preset.Values.TryGetValue(r.Def.Addr, out short v)) r.SetNew(v);
+            r.PropertyChanged += OnRowChanged;
+        }
+        Arrange();
+        Refresh();
+        InitKeys();
+    }
+
+    /// <summary>미리 정한 값 (저장을 눌렀을 때만)</summary>
+    public ParamPreset? NewPreset { get; private set; }
+
+    private ParamPreset EnteredPreset() => new(_preset.NewApp,
+        _rows.Where(r => r.State == ParamState.Changed).ToDictionary(r => r.Def.Addr, r => r.NewValue!.Value));
+
+    private void InitKeys()
+    {
         Closing += OnWindowClosing;
         Loaded += (_, _) => Keyboard.Focus(Search);
         InputBindings.Add(new KeyBinding(new RelayCommand(FocusSearch), Key.F, ModifierKeys.Control));
@@ -173,6 +210,17 @@ public partial class ParameterWindow : Window
     {
         var bad = _rows.Where(r => r.State == ParamState.Invalid).ToList();
         int n = Pending;
+        if (_session == null)
+        {
+            UndoButton.IsEnabled = n > 0;
+            SaveButton.IsEnabled = bad.Count == 0;
+            SaveButton.Content = $"저장 ({n}개)";
+            StatusText.Text = bad.Count > 0 ? $"범위 밖 값: {string.Join(", ", bad.Take(6).Select(r => r.Name))}"
+                : "채운 칸만 적용, 빈 칸은 장치 값 그대로\n업데이트가 끝날 때마다 자동 저장, 연속 작업이면 모든 장치에 같은 값";
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty,
+                bad.Count > 0 ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
+            return;
+        }
         bool editable = !_busy && !_broken && _session.CanWrite;
         Columns.IsEnabled = BackupButton.IsEnabled = editable;
         UndoButton.IsEnabled = editable && n > 0;
@@ -197,6 +245,12 @@ public partial class ParameterWindow : Window
     private async void OnSave(object sender, RoutedEventArgs e)
     {
         if (_busy || _broken || _rows.Any(r => r.State == ParamState.Invalid)) return;
+        if (_session is not ParameterSession session)
+        {
+            NewPreset = EnteredPreset();
+            Close();
+            return;
+        }
         ParamPlan plan = ParamTable.Plan(_words, _rows.Where(r => r.IsEdited).ToDictionary(r => r.Def.Addr, r => r.NewValue!.Value));
         if (plan.Changed.Count == 0 || plan.Invalid.Count > 0) return;
         ushort[] before = _words;
@@ -215,10 +269,7 @@ public partial class ParameterWindow : Window
         string backup;
         try
         {
-            DateTime now = DateTime.Now;
-            Directory.CreateDirectory(BackupDir);
-            backup = Path.Combine(BackupDir, ParamBackup.FileName(before, now));
-            File.WriteAllText(backup, ParamBackup.ToText(before, now));
+            backup = SaveBackup(before);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -233,7 +284,7 @@ public partial class ParameterWindow : Window
         string? message = null, brush = null;
         try
         {
-            _words = await Task.Run(() => _session.Write(before, plan.Words));
+            _words = await Task.Run(() => session.Write(before, plan.Words));
             SavedCount++;
             SaveFailed = false;
             string changes = string.Join(", ", plan.Changed.Select(d => $"{d.Name} {Text(d, before)}에서 {Text(d, plan.Words)}"));
@@ -245,7 +296,7 @@ public partial class ParameterWindow : Window
         {
             _log(LogLevel.Error, ex.Message);
             _broken = true;
-            message = "읽은 뒤 장치 값이 바뀜, 저장 안 함\n창을 닫고 장치 전원 껐다 켠 뒤 다시 읽기";
+            message = "읽은 뒤 장치 값이 바뀜, 저장 안 함\n창을 닫고 다시 읽기(Ctrl+E)";
         }
         catch (Exception ex) when (ex is EepromVerifyException or LinkException or DeviceException or IOException
                                        or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
@@ -266,6 +317,16 @@ public partial class ParameterWindow : Window
         }
         if (!_broken) ShowWords();
         Refresh(message, brush ?? "SystemFillColorCriticalBrush");
+    }
+
+    /// <summary>쓰기 전 장치 값을 백업 폴더에 저장하고 경로를 돌려줌</summary>
+    public static string SaveBackup(ushort[] words)
+    {
+        DateTime now = DateTime.Now;
+        Directory.CreateDirectory(BackupDir);
+        string path = Path.Combine(BackupDir, ParamBackup.FileName(words, now));
+        File.WriteAllText(path, ParamBackup.ToText(words, now));
+        return path;
     }
 
     private static string Text(ParamDef d, ushort[] words) => words[d.Addr] == 0xFFFF && !d.AppAccepts(-1) ? "없음" : d.Format((short)words[d.Addr]);
@@ -312,6 +373,12 @@ public partial class ParameterWindow : Window
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
         if (_busy) { e.Cancel = true; return; }
+        if (_session == null)
+        {
+            if (NewPreset != null || _rows.All(r => r.State != ParamState.Invalid) && EnteredPreset().ToText() == _preset.ToText()) return;
+            if (!ConfirmDialog.Show(this, "저장 안 한 값 있음", "바꾼 값을 저장하지 않음", "저장 안 하고 닫기", "계속 수정")) e.Cancel = true;
+            return;
+        }
         if (_broken || Pending == 0) return;
         if (!ConfirmDialog.Show(this, "저장 안 한 값 있음", $"고친 값 {Pending}개를 장치에 저장하지 않음", "저장 안 하고 닫기", "계속 수정"))
             e.Cancel = true;
@@ -376,14 +443,16 @@ public sealed class ParamRow : INotifyPropertyChanged
 {
     private readonly short _current;
     private readonly bool _blank;
+    private readonly bool _optional;     // 비워 두어도 되는 칸 (미리 정하는 값)
     private string _newText;
 
-    public ParamRow(ParamDef def, short current, bool blank)
+    public ParamRow(ParamDef def, short current, bool blank, bool optional = false)
     {
         Def = def;
         _current = current;
         _blank = blank || !def.InSum && current == -1;      // 체크섬 밖 빈 칸(0xFFFF)도 값 없음으로
-        CurrentText = _blank ? "–" : def.Format(current);
+        _optional = optional;
+        CurrentText = optional ? "" : _blank ? "–" : def.Format(current);
         _newText = _blank ? "" : CurrentText;
         Evaluate();
     }
@@ -398,7 +467,7 @@ public sealed class ParamRow : INotifyPropertyChanged
     public string UpName => $"{Def.Name} 늘리기";
     public string CurrentText { get; }
     public string InputName => $"{Def.Name} 새 값";
-    public string Tip => $"{Def.Name}: {Def.Description}\n현재 {CurrentText}, 범위 {RangeText}\n{Def.Macro}, EEPROM 주소 {Def.Addr}";
+    public string Tip => $"{Def.Name}: {Def.Description}\n{(_optional ? "" : $"현재 {CurrentText}, ")}범위 {RangeText}\n{Def.Macro}, EEPROM 주소 {Def.Addr}";
     public string Group => Def.Group switch { ParamGroup.Use => "USE", ParamGroup.Oth => "OTH", _ => "LAMP" };
 
     /// <summary>입력한 값 (EEPROM 정수). 읽을 수 없는 입력이면 null</summary>
@@ -443,7 +512,7 @@ public sealed class ParamRow : INotifyPropertyChanged
         {
             // 값이 없던 칸을 그대로 둠: 앱이 검사하는 값이면 저장 전에 채워야 함
             IsEdited = false;
-            State = Def.InSum ? ParamState.Invalid : ParamState.Same;
+            State = Def.InSum && !_optional ? ParamState.Invalid : ParamState.Same;
             return;
         }
         IsEdited = NewValue != _current || _blank;

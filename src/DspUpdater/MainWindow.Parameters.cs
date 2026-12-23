@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -8,17 +9,46 @@ using DspUpdater.Core;
 
 namespace DspUpdater;
 
-/// <summary>파라미터 읽기 · 수정: 펌웨어를 건드리지 않는 단독 작업, 업데이트가 끝난 뒤 같은 연결로 이어서 하는 작업</summary>
+/// <summary>파라미터 읽기 · 수정: 펌웨어를 건드리지 않는 단독 작업, 업데이트가 끝날 때마다 같은 연결로 미리 정한 값 넣기</summary>
 public partial class MainWindow
 {
-    private bool _editing;      // 연결은 끝나고 파라미터를 읽는 중이거나 창이 떠 있음
+    private bool _editing;      // 연결은 끝나고 파라미터를 읽거나 쓰는 중, 또는 창이 떠 있음
+    private ParamPreset _preset = ParamPreset.Empty;    // 업데이트가 끝날 때마다 장치에 넣을 값
 
     private void OnParamAfterMenu(object sender, RoutedEventArgs e) => SetParamAfter(ParamAfterMenu.IsChecked);
 
     private void OnParamAfterCheck(object sender, RoutedEventArgs e) => SetParamAfter(ParamAfterCheck.IsChecked == true);
 
+    private void OnEditPreset(object sender, RoutedEventArgs e)
+    {
+        if (!_running && EditPreset()) SetParamAfter(_preset.Values.Count > 0);
+    }
+
+    /// <summary>넣을 값을 정하는 창. 저장했으면 true</summary>
+    private bool EditPreset()
+    {
+        if (_countdown) StopCountdown();
+        // 처음 정할 때는 마지막으로 읽은 장치의 앱(레거시 / 새 앱) 이름과 범위로
+        ParamPreset start = _preset.Values.Count > 0 ? _preset : new ParamPreset(_settings.GetBool("ParamNewApp", false), _preset.Values);
+        var w = new ParameterWindow(start, AddLog) { Owner = this, FontFamily = FontFamily };
+        FitWindow(w, "Param", 1200, 740, 720, 400);
+        w.ShowDialog();
+        if (w.NewPreset == null) return false;
+        _preset = w.NewPreset;
+        _settings.Set("ParamPreset", _preset.ToText());
+        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트 후 적용할 값: {string.Join(", ", _preset.Texts)}" : "업데이트 후 적용할 값 비움");
+        return true;
+    }
+
+    private string PresetSummary(int max)
+    {
+        var t = _preset.Texts;
+        return t.Count == 0 ? "" : string.Join(", ", t.Take(max)) + (t.Count > max ? $" 외 {t.Count - max}개" : "");
+    }
+
     private void SetParamAfter(bool on)
     {
+        if (on && _preset.Values.Count == 0) on = !_running && EditPreset() && _preset.Values.Count > 0;
         _paramAfter = on;
         _settings.Set("ParamAfter", on);
         _settings.Save();
@@ -43,7 +73,57 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 연결된 커널로 EEPROM을 읽어 파라미터 창을 띄우고 닫힐 때까지 기다림. 통신 오류는 결과로 돌려줌 (업데이트 결과를 바꾸지 않게)
+    /// 업데이트가 끝난 장치에 미리 정한 값 넣기: 읽기, 확인, 백업, 쓰기, 다시 읽어 비교.
+    /// 하나라도 쓸 수 없으면 아무것도 쓰지 않음. 통신 오류도 결과로 돌려줌
+    /// </summary>
+    private async Task<(bool Ok, AgvIdentity? Agv, string Note)> ApplyPreset(ParameterSession session, ParamPreset preset)
+    {
+        _editing = true;
+        StartButton.IsEnabled = false;
+        SetButton("파라미터 적용 중");
+        bool writing = false;
+        AgvIdentity? agv = null;
+        try
+        {
+            if (!session.CanWrite) return Fail("로더가 파라미터 쓰기를 지원하지 않음");
+            ushort[] words = await Task.Run(() => session.Read());
+            agv = AgvIdentity.Parse(words);
+            var (plan, problem) = preset.Check(words);
+            if (plan == null) return Fail(problem!);
+            if (plan.Changed.Count == 0)
+            {
+                AddLog(LogLevel.Info, $"파라미터 이미 같음: {string.Join(", ", preset.Texts)}");
+                return (true, agv, "파라미터는 이미 정한 값과 같음");
+            }
+            AddLog(LogLevel.Info, $"파라미터 백업: {ParameterWindow.SaveBackup(words)}");
+            writing = true;
+            ushort[] back = await Task.Run(() => session.Write(words, plan.Words));
+            agv = AgvIdentity.Parse(back);
+            ShowAgv(agv);
+            AddLog(LogLevel.Info, "파라미터 저장, 다시 읽어 확인: " + string.Join(", ",
+                plan.Changed.Select(d => $"{d.Name} {d.Format((short)words[d.Addr])}에서 {d.Format((short)back[d.Addr])}")));
+            return (true, agv, $"파라미터 {plan.Changed.Count}개 저장함: {string.Join(", ", plan.Changed.Take(4).Select(d => $"{d.Name} {d.Format((short)back[d.Addr])}"))}"
+                               + (plan.Changed.Count > 4 ? $" 외 {plan.Changed.Count - 4}개" : ""));
+        }
+        catch (Exception ex) when (ex is EepromVerifyException or EepromChangedException or LinkException or DeviceException or IOException
+                                       or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            return Fail(writing ? $"{ex.Message}, 일부만 저장됐을 수 있음" : ex.Message);
+        }
+        finally
+        {
+            _editing = false;
+        }
+
+        (bool, AgvIdentity?, string) Fail(string why)
+        {
+            AddLog(LogLevel.Error, $"파라미터 적용 실패: {why}");
+            return (false, agv, why);
+        }
+    }
+
+    /// <summary>
+    /// 연결된 커널로 EEPROM을 읽어 파라미터 창을 띄우고 닫힐 때까지 기다림. 통신 오류는 결과로 돌려줌
     /// </summary>
     private async Task<(bool Ok, AgvIdentity? Agv, string Note)> EditParameters(ParameterSession session)
     {
@@ -73,6 +153,8 @@ public partial class MainWindow
             AddLog(LogLevel.Error, $"파라미터 읽기 실패: {ex.Message}");
             return (false, null, "파라미터 읽기 실패, 장치 파라미터 변경 없음");
         }
+        _settings.Set("ParamNewApp", ParamTable.IsNewApp(words));
+        _settings.Save();
         AddLog(LogLevel.Info, $"파라미터 읽음 ({(ParamTable.IsNewApp(words) ? "새 앱" : "레거시")} 기준)");
         var w = new ParameterWindow(session, words, AddLog) { Owner = this, FontFamily = FontFamily };
         FitWindow(w, "Param", 1200, 740, 720, 400);
@@ -131,7 +213,7 @@ public partial class MainWindow
             SetState(IcoSync, "파라미터 수정 중", "파라미터 창을 닫을 때까지 전원 끄지 말 것, 케이블 빼지 말 것", null);
             Bar.Value = 1;
             var (ok, _, note) = await EditParameters(_session!.Parameters());
-            if (ok) ShowResult(true, "완료, 케이블 빼고 전원 다시 켜기", $"{note}, 펌웨어 변경 없음");
+            if (ok) ShowResult(true, "완료, 케이블 빼고 전원 다시 켜기", $"{note}, 펌웨어 변경 없음\n전원 끄기 전에는 바로 다시 수정 가능(Ctrl+E)");
             else ShowResult(false, "파라미터 작업 실패", $"{note}\n케이블 꽂은 채 장치 전원 껐다 켜고 파라미터 다시 읽기(Ctrl+E)");
         }
         catch (OperationCanceledException)

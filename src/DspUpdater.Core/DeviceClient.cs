@@ -48,6 +48,19 @@ public sealed class DeviceClient(ISerialLink link)
         return (p.Length > 0 ? p[0] : (byte)0, p.Length > 1 ? p[1] : (byte)0, p.Length > 2 ? p[2] : (byte)0);
     }
 
+    /// <summary>
+    /// 이미 돌고 있는 커널에 새로 붙을 때 한 번. 커널은 최근 응답 8개를 seq로 보관했다가 같은 seq가 오면 실행하지 않고
+    /// 보관한 응답을 보내므로, 앞 연결의 응답이 남아 있으면 새 명령이 실행되지 않은 채 성공으로 보일 수 있음.
+    /// 서로 다른 seq의 PING 16개면 보관한 것이 모두 PING 응답으로 바뀜 (겹치는 seq가 있어도 8 + 8)
+    /// </summary>
+    public void Resync(CancellationToken ct)
+    {
+        for (int i = 0; i < 2 * KeptResponses; i++) Ping(300, 3, ct);
+    }
+
+    /// <summary>커널이 보관하는 응답 수 (firmware proto.h RESP_KEEP)</summary>
+    private const int KeptResponses = 8;
+
     /// <summary>마지막 PING 응답의 추가 워드 (커널: Flash API 버전 0x0302). 옛 로더는 null</summary>
     public ushort? LastPingExtra { get; private set; }
 

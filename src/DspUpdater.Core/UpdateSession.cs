@@ -32,6 +32,12 @@ public sealed record UpdateOptions
     /// <summary>장치 응답을 기다리는 시간. null이면 제한 없음: 응답이 오거나 취소할 때까지 기다림 (연속 작업)</summary>
     public int? WaitDeviceSeconds { get; init; } = 60;
 
+    /// <summary>
+    /// 앞 작업의 커널이 장치에 아직 돌고 있으면 전원을 다시 켜지 않고 이어서 씀.
+    /// 연속 작업에서 다음 장치를 기다릴 때는 false: 방금 끝낸 장치에 다시 붙지 않게
+    /// </summary>
+    public bool ReuseKernel { get; init; } = true;
+
     public int EraseTimeoutMs { get; init; } = 20000;
 
     /// <summary>지우기 응답이 끊겼을 때 커널이 다시 응답하기를 기다리는 시간 (지우기 중 전원 차단 방지)</summary>
@@ -151,11 +157,18 @@ public sealed class UpdateSession
     private void ConnectKernel(CancellationToken ct)
     {
         double lspclk = F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1e6;
-        WaitDevice(ct);
+        bool running = WaitDevice(ct);
         if (_opt.WaitDeviceSeconds == null) ExcludedWait = _sw.Elapsed;
-        LoadStage1(lspclk, ct);
-        SwitchBaud(lspclk, ct);
-        LoadKernel(ct);
+        if (running)
+        {
+            JoinKernel(lspclk, ct);
+        }
+        else
+        {
+            LoadStage1(lspclk, ct);
+            SwitchBaud(lspclk, ct);
+            LoadKernel(ct);
+        }
         ReadAgv(ct);
     }
 
@@ -237,13 +250,17 @@ public sealed class UpdateSession
 
     // ───────────── 0. 장치 대기 (자동 보율 맞춤) ─────────────
 
-    private void WaitDevice(CancellationToken ct)
+    /// <summary>true면 ROM이 아니라 앞 작업에서 올린 커널이 응답함 (링크는 그 보율로 맞춰 둠)</summary>
+    private bool WaitDevice(CancellationToken ct)
     {
         Begin(UpdateStage.WaitDevice, "장치 응답 기다리는 중");
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
         int noise = 0;              // 'A'가 아닌 응답 바이트 수: 장치는 켜졌지만 SCI 부트가 아님
         double noiseAt = 0;         // 마지막으로 받은 시각
+        int tries = 0;
+        bool reported = false;
+        var received = new List<byte>();
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -260,13 +277,24 @@ public sealed class UpdateSession
             _link.Write(new[] { (byte)'A' });
             int b = _link.ReadByte(150);
             if (b == 'A') break;
+            // ROM이 먼저: 자동 보율 맞춤 중인 ROM에 다른 보율의 프레임을 보내면 엉뚱한 보율로 잡힐 수 있어
+            // 'A'에 답이 없을 때 한 번만 확인
+            if (++tries == 2 && _opt.ReuseKernel && FindKernel(ct)) return true;
             if (b >= 0)
             {
+                if (received.Count < 16) received.Add((byte)b);
                 noise++;
                 noiseAt = t;
             }
             else if (_opt.WaitDeviceSeconds == null && t - noiseAt > 3)
                 noise = 0;          // 오래 기다리는 동안 케이블을 옮기며 생긴 잡음이나 이전 장치의 안내가 남지 않게
+            if (!reported && t >= 3)
+            {
+                reported = true;
+                Log(LogLevel.Info, received.Count == 0
+                    ? $"3초 동안 'A'에 응답 없음 ({_opt.RomBaud} bps, 받은 바이트 없음)"
+                    : $"3초 동안 'A'에 맞는 응답 없음 ({_opt.RomBaud} bps, 받은 바이트 {Convert.ToHexString(received.ToArray())})");
+            }
             string hint = noise >= 3
                 ? "부트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
                 : t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
@@ -279,6 +307,67 @@ public sealed class UpdateSession
             throw new LinkException("ROM 부트 응답 지연", "장치 전원 껐다 켜고 다시 시도(F5)");
         _link.DiscardInput();
         Log(LogLevel.Info, $"ROM 부트로더 응답 ({_opt.RomBaud} bps)");
+        return false;
+    }
+
+    /// <summary>앞 작업의 커널이 돌고 있는지 쓰는 보율마다 PING. 없으면 ROM 보율로 되돌리고 false</summary>
+    private bool FindKernel(CancellationToken ct)
+    {
+        foreach (int baud in new[] { _opt.TargetBaud, _opt.SafeBaud, 460800, 230400 }.Distinct())
+        {
+            _link.SetBaud(baud);
+            byte role, major, minor;
+            try
+            {
+                (role, major, minor) = _dev.Ping(60, 1, ct);
+            }
+            catch (LinkException)
+            {
+                continue;
+            }
+            if (role == 2 && (major > 1 || minor >= 3)) return true;
+            if (role == 2)
+            {
+                // EEPROM 쓰기가 없는 옛 커널: 장치를 리셋해 ROM 부트부터 다시 (케이블이 부트 핀을 잡고 있음)
+                Log(LogLevel.Info, $"옛 커널 v{major}.{minor} 실행 중, 장치 리셋");
+                try
+                {
+                    _dev.Reset(ct);
+                }
+                catch (LinkException)
+                {
+                }
+            }
+            else
+            {
+                Log(LogLevel.Warn, $"중단된 로더 실행 중 (role {role}), 장치 전원 껐다 켜야 함");
+            }
+            break;
+        }
+        _link.SetBaud(_opt.RomBaud);
+        return false;
+    }
+
+    /// <summary>돌고 있는 커널에 이어서 연결: 앞 연결의 흔적을 지우고 목표 보율로</summary>
+    private void JoinKernel(double lspclkHz, CancellationToken ct)
+    {
+        foreach (UpdateStage s in new[] { UpdateStage.LoadStage1, UpdateStage.SwitchBaud, UpdateStage.LoadKernel }) _weights[s] = 0;
+        Begin(UpdateStage.LoadKernel, "실행 중인 로더에 연결 중");
+        _dev.Resync(ct);
+        int now = _link.BaudRate;
+        var (brr, _, err) = F2808.Brr(lspclkHz, _opt.TargetBaud);
+        var (nowBrr, _, _) = F2808.Brr(lspclkHz, now);
+        if (now != _opt.TargetBaud && Math.Abs(err) <= 2.5 && !TryBaud(_opt.TargetBaud, brr, now, nowBrr, ct))
+            Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 통신 실패, {now} bps로 진행");
+        var (_, major, minor) = _dev.Ping(300, 3, ct);
+        SetKernel(major, minor);
+        Log(LogLevel.Info, $"실행 중인 커널 v{major}.{minor}에 이어서 연결 ({_link.BaudRate} bps), 로더 전송 생략");
+    }
+
+    private void SetKernel(byte major, byte minor)
+    {
+        _programWindow = major > 1 || minor >= 2 ? DeviceClient.ProgramWindow : 1;
+        _eepromWrite = major > 1 || minor >= 3;
     }
 
     // ───────────── 1. 1단 로더 (ROM, 바이트별 echo) ─────────────
@@ -436,8 +525,7 @@ public sealed class UpdateSession
         Thread.Sleep(50);
         var (role, major, minor) = _dev.Ping(300, 6, ct);
         if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
-        _programWindow = major > 1 || minor >= 2 ? DeviceClient.ProgramWindow : 1;
-        _eepromWrite = major > 1 || minor >= 3;
+        SetKernel(major, minor);
         string api = _dev.LastPingExtra is ushort v ? $", Flash API 0x{v:X4}" : "";
         Log(LogLevel.Info, $"플래시 커널 v{major}.{minor} 실행 ({total} 워드, {Elapsed(UpdateStage.LoadKernel):0.0}초{api})");
     }

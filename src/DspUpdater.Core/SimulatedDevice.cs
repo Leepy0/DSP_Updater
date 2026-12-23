@@ -20,6 +20,7 @@ public sealed class SimulatedDevice : ISerialLink
     private readonly Dictionary<uint, ushort> _ram = new();
     private Mode _mode = Mode.Rom;
     private double _devBaud;
+    private readonly int _romBaud;
     private double _prevBaud;
     private bool _baudProbation;
     private double _probationStartMs;
@@ -36,7 +37,7 @@ public sealed class SimulatedDevice : ISerialLink
         _stage1Entry = stage1Entry;
         _kernelEntry = kernelEntry;
         _oscMHz = oscMHz;
-        _devBaud = romBaud;
+        _devBaud = _romBaud = romBaud;
         var rnd = new Random(1);
         for (int i = 0; i < Flash.Length; i++) Flash[i] = (ushort)rnd.Next(0, 0x10000);   // 이전 펌웨어
     }
@@ -411,7 +412,7 @@ public sealed class SimulatedDevice : ISerialLink
             }
             case Cmd.Reset when kernel:
                 r.Add(Status.Ok);
-                after = () => { _mode = Mode.Rom; _romStream.Clear(); _kept.Clear(); };
+                after = () => { _mode = Mode.Rom; _devBaud = _romBaud; _romStream.Clear(); _kept.Clear(); };
                 break;
             default:
                 r.Add(Status.BadCommand);
