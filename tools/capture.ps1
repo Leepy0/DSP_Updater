@@ -208,9 +208,19 @@ function FocusParam([string]$name) {
   if ($e) { $e.SetFocus(); Start-Sleep -Milliseconds 400 }
 }
 function SetParam([string]$name, [string]$value) { FocusParam $name; Key "^a"; Key $value }
+# 파라미터 창은 넓은 화면에서 세 열: 해상도를 올려서 찍고, 좁은 화면(두 열)은 원래 해상도에서 따로
+function SetRes([int]$w, [int]$h) {
+  try { Set-DisplayResolution -Width $w -Height $h -Force | Out-Null; Start-Sleep 3 } catch { Write-Host "resolution: $_" }
+}
+$old = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+StartDemo '0'
+Key "^e"; WaitName "DRS 새 값" 60 | Out-Null; Start-Sleep 1; Shot "42-parameters-narrow"
+$p.Kill(); Start-Sleep 2
+SetRes 1366 768
 StartDemo '0'
 Key "^e"; WaitName "DRS 새 값" 60 | Out-Null; Start-Sleep 1; Shot "32-parameters"
-FocusParam "TAG"; Shot "40-parameters-oth"; FocusParam "Y"; Shot "41-parameters-lamp"
+Key "speed{ENTER}"; Shot "40-parameters-search"; Key "^f"; Key "{ESC}"
+FocusParam "ACC"; Key "{UP}"; Key "{UP}"; Key "{PGUP}"; Shot "41-parameters-step"; Key "{ESC}"
 SetParam "DRS" "99"; Shot "33-parameters-out-of-range"
 SetParam "DRS" "35"; SetParam "WS" "20.5"; Shot "34-parameters-edited"
 ClickEl (Find "장치에 저장 (2개)" $AE::RootElement); Start-Sleep 1; Shot "35-parameters-confirm"
@@ -225,6 +235,7 @@ ClickEl (Find "장치에 저장" $AE::RootElement); Start-Sleep 4
 ClickEl (Find "닫기" $AE::RootElement); Start-Sleep 2; Shot "39-update-and-parameters-done"
 $p.Kill(); Start-Sleep 2
 Remove-Item Env:DSPU_DEMO
+SetRes $old.Width $old.Height
 
 # 펌웨어 폴더: 켤 때 .out 목록(수정시간 내림차순) → 목록에서 다른 파일 선택 → 새로 고침 → 없는 폴더
 $fw = Join-Path (Split-Path $Out) "firmware"

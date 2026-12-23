@@ -6,8 +6,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using DspUpdater.Core;
 using Microsoft.Win32;
 
@@ -45,7 +45,9 @@ public partial class ParameterWindow : Window
         _log = log;
         ShowWords();
         Closing += OnWindowClosing;
-        Loaded += (_, _) => Keyboard.Focus(CloseButton);
+        Loaded += (_, _) => Keyboard.Focus(Search);
+        InputBindings.Add(new KeyBinding(new RelayCommand(FocusSearch), Key.F, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => { if (SaveButton.IsEnabled) OnSave(this, new RoutedEventArgs()); }), Key.S, ModifierKeys.Control));
     }
 
     private bool Blank => _words.Take(AgvIdentity.ParamWords).All(w => w == 0xFFFF);
@@ -62,11 +64,100 @@ public partial class ParameterWindow : Window
         foreach (ParamRow r in _rows) r.PropertyChanged -= OnRowChanged;
         _rows = ParamTable.For(_words).Select(d => new ParamRow(d, (short)_words[d.Addr], Blank)).ToList();
         foreach (ParamRow r in _rows) r.PropertyChanged += OnRowChanged;
-        var view = new CollectionViewSource { Source = _rows };
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ParamRow.Group)));
-        Rows.ItemsSource = view.View;
+        Arrange();
         Refresh();
     }
+
+    // ───────────── 배치 · 찾기 ─────────────
+
+    private const double ColumnMinWidth = 340;
+    private int _columnCount;
+
+    /// <summary>창 폭에 맞는 열 수</summary>
+    private int FitColumns() => Math.Clamp((int)((Scroller.ActualWidth - 24) / ColumnMinWidth), 1, 3);
+
+    private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (FitColumns() != _columnCount) Arrange();
+    }
+
+    /// <summary>
+    /// 레거시 메뉴 순서대로 위에서 아래, 왼쪽에서 오른쪽 열로 채움. 묶음이 열을 넘으면 제목을 다시 붙임.
+    /// 1200 폭이면 USE / OTH / OTH와 LAMP 세 열로 48개가 한 화면에 들어옴
+    /// </summary>
+    private void Arrange()
+    {
+        _columnCount = FitColumns();
+        string q = Search.Text.Trim();
+        var shown = _rows.Where(r => r.Matches(q)).ToList();
+        NoMatch.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        int perColumn = (shown.Count + shown.Select(r => r.Group).Distinct().Count() + _columnCount - 1) / _columnCount;
+        // 찾은 것이 몇 개뿐이면 첫 열에 모아 바로 눈에 들어오게
+        perColumn = Math.Max(perColumn, 12);
+        var columns = new List<List<ParamSection>> { new() };
+        int used = 0;
+        foreach (var g in shown.GroupBy(r => r.Group))
+        {
+            var rest = g.ToList();
+            bool more = false;
+            while (rest.Count > 0)
+            {
+                int room = perColumn - used - 1;
+                bool last = columns.Count >= _columnCount;
+                if (!last && room < Math.Min(3, rest.Count))
+                {
+                    columns.Add([]);
+                    used = 0;
+                    continue;
+                }
+                int n = last ? rest.Count : Math.Min(room, rest.Count);
+                columns[^1].Add(new ParamSection(more ? $"{g.Key} 계속" : g.Key, rest.Take(n).ToList()));
+                rest.RemoveRange(0, n);
+                used += n + 1;
+                more = true;
+            }
+        }
+        while (columns.Count < _columnCount) columns.Add([]);
+        Columns.ItemsSource = columns;
+    }
+
+    private void OnSearch(object sender, TextChangedEventArgs e)
+    {
+        if (_rows.Count > 0) Arrange();
+    }
+
+    private void FocusSearch()
+    {
+        Keyboard.Focus(Search);
+        Search.SelectAll();
+    }
+
+    /// <summary>Enter · 아래 화살표는 첫 번째 값으로, Esc는 찾기 지우기 (비어 있으면 창 닫기)</summary>
+    private void OnSearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Down)
+        {
+            if (FirstInput(Columns) is TextBox first) Keyboard.Focus(first);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && Search.Text.Length > 0)
+        {
+            Search.Clear();
+            e.Handled = true;
+        }
+    }
+
+    private static TextBox? FirstInput(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject c = VisualTreeHelper.GetChild(parent, i);
+            if ((c as TextBox ?? FirstInput(c)) is TextBox t) return t;
+        }
+        return null;
+    }
+
+    // ───────────── 상태 · 저장 ─────────────
 
     private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -81,7 +172,7 @@ public partial class ParameterWindow : Window
         var bad = _rows.Where(r => r.State == ParamState.Invalid).ToList();
         int n = Pending;
         bool editable = !_busy && !_broken && _session.CanWrite;
-        Rows.IsEnabled = BackupButton.IsEnabled = editable;
+        Columns.IsEnabled = BackupButton.IsEnabled = editable;
         UndoButton.IsEnabled = editable && n > 0;
         CloseButton.IsEnabled = !_busy;
         SaveButton.IsEnabled = editable && n > 0 && bad.Count == 0;
@@ -95,7 +186,7 @@ public partial class ParameterWindow : Window
                 message = $"범위 밖 값: {names}\n하나라도 범위 밖이면 앱이 부팅할 때 파라미터 전체를 기본값으로 초기화, 고쳐야 저장 가능";
                 brush = "SystemFillColorCriticalBrush";
             }
-            else message = n > 0 ? "저장 전까지 장치 변경 없음" : "새 값 칸을 고친 뒤 장치에 저장";
+            else message = n > 0 ? "저장 전까지 장치 변경 없음" : "값을 고친 뒤 장치에 저장\n위아래 키로 1씩, Page Up과 Page Down으로 10씩, Enter로 다음 값";
         }
         StatusText.Text = message;
         StatusText.SetResourceReference(TextBlock.ForegroundProperty, brush ?? "TextFillColorSecondaryBrush");
@@ -199,7 +290,7 @@ public partial class ParameterWindow : Window
             _log(LogLevel.Info, $"파라미터 백업 불러옴: {dlg.FileName}");
             AgvIdentity a = AgvIdentity.Parse(w);
             if (_rows.All(r => r.State != ParamState.Invalid))
-                Refresh($"TYPE {a.Type} · ID {a.Id} 백업을 새 값 칸에 넣음, 다른 값 {Pending}개\n저장 전까지 장치 변경 없음");
+                Refresh($"TYPE {a.Type} · ID {a.Id} 백업을 새 값으로 넣음, 다른 값 {Pending}개\n저장 전까지 장치 변경 없음");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -226,20 +317,55 @@ public partial class ParameterWindow : Window
 
     private void OnInputFocus(object sender, KeyboardFocusChangedEventArgs e) => (sender as TextBox)?.SelectAll();
 
-    /// <summary>Enter · 아래 화살표는 다음 칸, 위 화살표는 앞 칸</summary>
-    private void OnInputKey(object sender, KeyEventArgs e)
+    /// <summary>처음 누르면 값 전체 선택: 바로 숫자를 치면 바뀜</summary>
+    private void OnInputMouseDown(object sender, MouseButtonEventArgs e)
     {
-        FocusNavigationDirection? dir = e.Key switch
-        {
-            Key.Enter or Key.Down => FocusNavigationDirection.Next,
-            Key.Up => FocusNavigationDirection.Previous,
-            _ => null,
-        };
-        if (dir is not { } d) return;
-        (sender as UIElement)?.MoveFocus(new TraversalRequest(d));
+        if (sender is not TextBox { IsKeyboardFocused: false } t) return;
+        t.Focus();
         e.Handled = true;
     }
+
+    /// <summary>Enter는 다음 값(찾은 목록의 끝이면 찾기로), 위아래 키 · Page 키는 값 증감, Esc는 이 값만 되돌리기</summary>
+    private void OnInputKey(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: ParamRow row } box) return;
+        int delta = e.Key switch { Key.Up => 1, Key.Down => -1, Key.PageUp => 10, Key.PageDown => -10, _ => 0 };
+        if (delta != 0)
+        {
+            row.Step(delta);
+            box.SelectAll();
+        }
+        else if (e.Key == Key.Enter)
+        {
+            if (Search.Text.Length > 0 && ReferenceEquals(row, _rows.LastOrDefault(r => r.Matches(Search.Text.Trim())))) FocusSearch();
+            else box.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+        }
+        else if (e.Key == Key.Escape && row.IsEdited)
+        {
+            row.Undo();
+            box.SelectAll();
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    private void OnStep(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ParamRow row, Tag: string dir } b) return;
+        row.Step(dir == "1" ? 1 : -1);
+        // 이어서 숫자를 치거나 위아래 키를 쓸 수 있게 그 줄의 값으로
+        DependencyObject? p = b;
+        while (p != null && p is not Border { Name: "Line" }) p = VisualTreeHelper.GetParent(p);
+        if (p != null && FirstInput(p) is TextBox t)
+        {
+            t.Focus();
+            t.SelectAll();
+        }
+    }
 }
+
+/// <summary>한 열 안의 묶음 (USE, OTH, LAMP)</summary>
+public sealed record ParamSection(string Title, IReadOnlyList<ParamRow> Rows);
 
 public enum ParamState { Same, Changed, Invalid }
 
@@ -265,10 +391,12 @@ public sealed class ParamRow : INotifyPropertyChanged
     public ParamDef Def { get; }
     public string Name => Def.Name;
     public string Description => Def.Description;
-    public string RangeText => Def.RangeText;
+    public string RangeText => Def.Unit.Length > 0 ? $"{Def.RangeText} {Def.Unit}" : Def.RangeText;
+    public string DownName => $"{Def.Name} 줄이기";
+    public string UpName => $"{Def.Name} 늘리기";
     public string CurrentText { get; }
     public string InputName => $"{Def.Name} 새 값";
-    public string Tip => $"{Def.Macro}, EEPROM 주소 {Def.Addr}";
+    public string Tip => $"{Def.Name}: {Def.Description}\n현재 {CurrentText}, 범위 {RangeText}\n{Def.Macro}, EEPROM 주소 {Def.Addr}";
     public string Group => Def.Group switch { ParamGroup.Use => "USE", ParamGroup.Oth => "OTH", _ => "LAMP" };
 
     /// <summary>입력한 값 (EEPROM 정수). 읽을 수 없는 입력이면 null</summary>
@@ -291,6 +419,16 @@ public sealed class ParamRow : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
         }
     }
+
+    public bool Matches(string q) => q.Length == 0
+        || Def.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || Def.Description.Replace(" ", "").Contains(q.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)
+        || Def.Macro.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || Group.Equals(q, StringComparison.OrdinalIgnoreCase)
+        || Def.Addr.ToString() == q;
+
+    /// <summary>범위 안에서 증감. 값이 없거나 읽을 수 없으면 한계에서 시작</summary>
+    public void Step(int delta) => SetNew(NewValue is short v ? Def.Step(v, delta) : Def.Step((short)(Def.Low % 10000), 0));
 
     public void SetNew(short v) => NewText = Def.Format(v);
 

@@ -75,7 +75,7 @@ public partial class MainWindow
         }
         AddLog(LogLevel.Info, $"파라미터 읽음 ({(ParamTable.IsNewApp(words) ? "새 앱" : "레거시")} 기준)");
         var w = new ParameterWindow(session, words, AddLog) { Owner = this, FontFamily = FontFamily };
-        FitWindow(w, "Param", 880, 680, 720, 400);
+        FitWindow(w, "Param", 1200, 740, 720, 400);
         w.ShowDialog();
         ShowAgv(w.Agv);
         string note = w.SaveFailed ? "파라미터 저장 실패, 전원 껐다 켠 뒤 값 확인"

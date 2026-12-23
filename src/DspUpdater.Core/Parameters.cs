@@ -12,7 +12,7 @@ public enum ParamGroup { Use, Oth, Lamp }
 /// <param name="Decimals">FND가 소수점을 찍는 자리 수. 화면 값과 EEPROM 값(정수)의 차이</param>
 /// <param name="InSum">앱이 부팅 때 한계를 검사하고 체크섬(주소 0)에 넣는 값인지 (1~45)</param>
 public sealed record ParamDef(int Addr, string Name, string Macro, string Description, ParamGroup Group,
-                              int Low, int Up, int Decimals = 0, bool OnOff = false)
+                              int Low, int Up, int Decimals = 0, bool OnOff = false, string Unit = "")
 {
     public bool InSum => Addr is >= 1 and <= ParamTable.LastSaved;
 
@@ -69,6 +69,17 @@ public sealed record ParamDef(int Addr, string Name, string Macro, string Descri
         }
     }
 
+    /// <summary>
+    /// 증감 버튼 · 위아래 키: 지금 값에서 delta만큼 움직인 허용 값. 끝에서는 한계에 멈추고, 자리별 한계는 막힌 자리를 건너뜀
+    /// </summary>
+    public short Step(short v, int delta)
+    {
+        int up = PerDigit ? Up % 10000 : Up, low = PerDigit ? Low % 10000 : Low;
+        int t = Math.Clamp(v + delta, low, up);
+        while (!Allows((short)t) && t > low && t < up) t += Math.Sign(delta);
+        return (short)t;
+    }
+
     private decimal Scale => Decimals switch { 1 => 10m, 2 => 100m, _ => 1m };
 
     private static int Digit(int v, int place) => v % (place * 10) / place;
@@ -87,28 +98,28 @@ public static class ParamTable
 
     public static IReadOnlyList<ParamDef> Legacy { get; } =
     [
-        U(1, "DRS", "DRIVING_SPEED", "주행 속도 (m/min)", 7, 60),
-        U(2, "LOS", "LOW_SPEED", "저속 주행 속도 (m/min)", 3, 60),
-        U(3, "TNS", "TURN_SPEED", "회전 속도 (m/min)", 3, 40),
+        U(1, "DRS", "DRIVING_SPEED", "주행 속도", 7, 60, unit: "m/min"),
+        U(2, "LOS", "LOW_SPEED", "저속 주행 속도", 3, 60, unit: "m/min"),
+        U(3, "TNS", "TURN_SPEED", "회전 속도", 3, 40, unit: "m/min"),
         U(7, "BPS", "BUMPER_ON_OFF", "범퍼 사용 (앞, 뒤)", 10000, 10055),
         U(8, "OBS", "OBS_SENSOR_ON_OFF", "장애물 센서 사용 (앞, 뒤)", 10000, 10022),
-        U(14, "AS", "AUTO_START_TIME", "자동 출발 시간 (초)", 0, 999),
+        U(14, "AS", "AUTO_START_TIME", "자동 출발 시간", 0, 999, unit: "초"),
         U(17, "TFB", "TURN_FORBACK", "회전 방식, 전후진 방식", 10000, 10022),
-        U(19, "SL", "STOP_LENGTH", "정지 거리 (cm)", 0, 300),
-        U(22, "WS", "WHEEL_SIZE", "바퀴 지름 (cm)", 10, 500, 1),
+        U(19, "SL", "STOP_LENGTH", "정지 거리", 0, 300, unit: "cm"),
+        U(22, "WS", "WHEEL_SIZE", "바퀴 지름", 10, 500, 1, unit: "cm"),
         U(23, "RG", "REDUCTION_GEAR", "감속비", 1, 250),
-        U(24, "WW", "WHEEL_WIDTH", "좌우 바퀴 간격 (cm)", 30, 300),
+        U(24, "WW", "WHEEL_WIDTH", "좌우 바퀴 간격", 30, 300, unit: "cm"),
         U(25, "ID_", "AGV_ID", "AGV ID", 0, 99),
         U(26, "AT", "AGV_TYPE", "AGV TYPE", 0, 999),
-        U(28, "ACD", "ACTUATOR_DELAY", "액추에이터 지연 (0.1초 단위)", 0, 999),
-        U(32, "FL", "FOWARD_STOP_LENGTH", "전진 정지 거리 (cm)", 0, 900),
+        U(28, "ACD", "ACTUATOR_DELAY", "액추에이터 지연", 0, 999, unit: "×0.1초"),
+        U(32, "FL", "FOWARD_STOP_LENGTH", "전진 정지 거리", 0, 900, unit: "cm"),
 
         O(4, "ATD", "AUTO_DRIVING", "자동 주행 방식", 0, 3),
         O(5, "ITM", "INTERFACE_MODE", "인터페이스 방식", 0, 99),
         O(6, "SND", "SOUND_ON_OFF", "소리", 0, 1) with { OnOff = true },
         O(9, "DSM", "DISPLAY_MODE", "표시 방식", 1, 10),
-        O(10, "BO-", "BAT_OFFSET", "배터리 전압 보정 (V)", -9, 9, 1),
-        O(11, "JSP", "JOG_SPEED", "수동 주행 속도 (m/min)", 7, 60),
+        O(10, "BO-", "BAT_OFFSET", "배터리 전압 보정", -9, 9, 1, unit: "V"),
+        O(11, "JSP", "JOG_SPEED", "수동 주행 속도", 7, 60, unit: "m/min"),
         O(12, "ACC", "DELTA_ACC", "가속", 5, 60),
         O(13, "DCC", "DELTA_DCC", "감속", 20, 60),
         O(15, "ST", "STATION_NO", "스테이션 번호", 0, 99),
@@ -121,12 +132,12 @@ public static class ParamTable
         O(31, "MPU", "MINI_PC_USE", "미니 PC 사용", 0, 99),
         O(33, "ASS", "ACS_STATION_STANDBY", "ACS 그룹, 대기 스테이션", 10000, 10066),
         O(34, "BGO", "BRANCH_GAP_OFFSET", "분기 간격 보정", 1, 99),
-        O(35, "CIT", "CROSS_IN_TIME", "교차로 진입 시간 (초)", 0, 99, 1),
-        O(36, "WRT", "WIRELESS_RETRY_TIME", "무선 재전송 간격 (초)", 1, 99, 1),
-        O(37, "CT", "CHARGE_TIME", "ACS 재전송 간격 (초)", 0, 989),
+        O(35, "CIT", "CROSS_IN_TIME", "교차로 진입 시간", 0, 99, 1, unit: "초"),
+        O(36, "WRT", "WIRELESS_RETRY_TIME", "무선 재전송 간격", 1, 99, 1, unit: "초"),
+        O(37, "CT", "CHARGE_TIME", "ACS 재전송 간격", 0, 989, unit: "초"),
         O(38, "SO-", "STRAIGHT_OFFSET", "직진 보정", -99, 99),
         O(39, "SU", "SPOT_USE", "스폿 사용", 0, 999),
-        O(40, "EST", "ERROR_STATUS_TRANSMIT", "오류 상태 보고 간격 (분)", 0, 99),
+        O(40, "EST", "ERROR_STATUS_TRANSMIT", "오류 상태 보고 간격", 0, 99, unit: "분"),
         O(41, "RCI", "RETRY_COLLISION_INTAG", "교차로 진입 재전송 간격", 0, 99),
         O(42, "LUS", "LOADING_UNLOADING_SET", "교차로 보고 방식", 0, 10011),
         O(43, "C-", "RPM_OFFSET_C", "조향 회전수 보정", -999, 999, 2),
@@ -143,12 +154,12 @@ public static class ParamTable
     public static IReadOnlyList<ParamDef> NewApp { get; } = Legacy.Select(d => d.Addr switch
     {
         3 => d with { Up = 25 },
-        22 => d with { Description = "바퀴 지름 (mm)" },
-        10 => d with { Description = "배터리 전압 보정 (0.1 V 단위)" },
-        28 => d with { Name = "SPN", Description = "최저 속도 (m/min)" },
-        31 => d with { Name = "CML", Description = "통신 링크 (0 지그비, 1 WiFi)", Up = 1 },
-        35 => d with { Name = "CD", Description = "교차로 대기 정지 거리 (cm)", Up = 999 },
-        36 => d with { Description = "ACS 재전송 간격 (0.1초 단위), 0은 ACS 미사용", Low = 0 },
+        22 => d with { Unit = "mm" },
+        10 => d with { Unit = "×0.1 V" },
+        28 => d with { Name = "SPN", Description = "최저 속도", Unit = "m/min" },
+        31 => d with { Name = "CML", Description = "통신, 0 지그비, 1 WiFi", Up = 1 },
+        35 => d with { Name = "CD", Description = "교차로 대기 정지 거리", Up = 999, Unit = "cm" },
+        36 => d with { Description = "ACS 재전송 간격, 0은 미사용", Low = 0, Unit = "×0.1초" },
         38 => d with { Name = "GSR", Description = "미사용", Low = 0, Up = 2 },
         39 => d with { Name = "LG", Description = "이전 동작 재현 비트", Up = 4095 },
         43 => d with { Name = "SR" },
@@ -197,8 +208,8 @@ public static class ParamTable
         return new ParamPlan(next, changed, invalid);
     }
 
-    private static ParamDef U(int a, string n, string m, string t, int lo, int up, int dec = 0) => new(a, n, m, t, ParamGroup.Use, lo, up, dec);
-    private static ParamDef O(int a, string n, string m, string t, int lo, int up, int dec = 0) => new(a, n, m, t, ParamGroup.Oth, lo, up, dec);
+    private static ParamDef U(int a, string n, string m, string t, int lo, int up, int dec = 0, string unit = "") => new(a, n, m, t, ParamGroup.Use, lo, up, dec, Unit: unit);
+    private static ParamDef O(int a, string n, string m, string t, int lo, int up, int dec = 0, string unit = "") => new(a, n, m, t, ParamGroup.Oth, lo, up, dec, Unit: unit);
     private static ParamDef L(int a, string n, string m, string t, int lo, int up) => new(a, n, m, t, ParamGroup.Lamp, lo, up);
 }
 

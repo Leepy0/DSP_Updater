@@ -72,6 +72,24 @@ public class ParameterTests
     }
 
     [Theory]
+    [InlineData(1, 30, 1, 31)]
+    [InlineData(1, 60, 1, 60)]
+    [InlineData(1, 55, 10, 60)]
+    [InlineData(1, 99, 1, 60)]      // 범위 밖에서 시작하면 한계로
+    [InlineData(1, 0, 1, 7)]
+    [InlineData(7, 5, 1, 10)]       // 06~09는 없는 값
+    [InlineData(7, 10, -1, 5)]
+    [InlineData(7, 11, 10, 21)]
+    [InlineData(7, 55, 1, 55)]
+    [InlineData(6, 0, 1, 1)]
+    [InlineData(43, 0, -1, -1)]
+    public void Step_StaysAllowed(int addr, int from, int delta, int to)
+    {
+        Assert.Equal(to, Def(addr).Step((short)from, delta));
+        Assert.True(Def(addr).Allows((short)to));
+    }
+
+    [Theory]
     [InlineData(22, "20.25")]
     [InlineData(1, "30.5")]
     [InlineData(1, "")]
