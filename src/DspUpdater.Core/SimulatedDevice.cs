@@ -71,11 +71,17 @@ public sealed class SimulatedDevice : ISerialLink
     /// <summary>Microwire EEPROM 내용 (null = 커널이 EEREAD 미지원인 옛 커널 흉내)</summary>
     public ushort[]? Eeprom { get; set; } = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
 
+    /// <summary>이 주소는 쓰기가 안 먹음 (EEPROM 쓰기 실패 흉내)</summary>
+    public int EepromStuckAddress { get; set; } = -1;
+
+    /// <summary>실제로 쓴 EEPROM 워드 주소 순서 (같은 값이면 쓰지 않음)</summary>
+    public List<int> EepromWrites { get; } = new();
+
     /// <summary>CSM 잠김 흉내 (ERASE · PROG가 Flash 오류 0xC5)</summary>
     public bool CsmLocked { get; set; }
 
     /// <summary>커널 부 버전. 1이면 쓰는 동안 받지 못하는 옛 커널 (그 사이 온 프레임은 사라짐)</summary>
-    public byte KernelMinor { get; set; } = 2;
+    public byte KernelMinor { get; set; } = 3;
 
     /// <summary>v1.2 커널인데도 쓰는 동안 온 프레임을 잃음 (실보드에서 RX FIFO가 넘치는 경우 흉내)</summary>
     public bool LoseFramesWhileBusy { get; set; }
@@ -276,7 +282,7 @@ public sealed class SimulatedDevice : ISerialLink
         switch (cmd)
         {
             case Cmd.Ping:
-                // stage1 v1.1 / kernel v1.2 + Flash API 버전
+                // stage1 v1.1 / kernel v1.3 + Flash API 버전
                 r.AddRange(new byte[] { Status.Ok, (byte)(kernel ? 2 : 1), 1, kernel ? KernelMinor : (byte)1 });
                 if (kernel) Frame.PutU16(r, FlashApiVersion);
                 break;
@@ -381,6 +387,26 @@ public sealed class SimulatedDevice : ISerialLink
                 if (n == 0 || n > 7 || addr + n > 256) { r.Add(Status.BadAddress); break; }
                 r.Add(Status.Ok);
                 for (int i = 0; i < n; i++) Frame.PutU16(r, Eeprom[addr + i]);
+                break;
+            }
+            case Cmd.EeWrite when kernel && Eeprom != null && KernelMinor >= 3:
+            {
+                if (p.Length < 6) { r.Add(Status.BadLength); break; }
+                int addr = Frame.U16(p, 0), n = Frame.U16(p, 2);
+                if (n == 0 || n > 7 || addr + n > 128) { r.Add(Status.BadAddress); break; }
+                if (p.Length < 4 + 2 * n) { r.Add(Status.BadLength); break; }
+                byte st = Status.Ok;
+                int i = 0;
+                for (; i < n; i++)
+                {
+                    ushort v = Frame.U16(p, 4 + 2 * i);
+                    if (Eeprom[addr + i] == v) continue;
+                    if (addr + i == EepromStuckAddress) { st = Status.VerifyError; break; }
+                    Eeprom[addr + i] = v;
+                    EepromWrites.Add(addr + i);
+                }
+                if (st == Status.Ok) r.Add(st);
+                else r.AddRange(FlashResult(st, (ushort)(addr + i)));
                 break;
             }
             case Cmd.Reset when kernel:

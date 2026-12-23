@@ -83,12 +83,14 @@ public partial class MainWindow : Window
     private double _oscMHz;
     private bool _eraseAll;
     private bool _autoNext;
+    private bool _paramAfter;       // 업데이트가 성공하면 같은 연결로 파라미터 창 열기
 
     public MainWindow()
     {
         InitializeComponent();
         LogList.ItemsSource = _results;
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnShowTable(this, new RoutedEventArgs())), Key.T, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => OnParameters(this, new RoutedEventArgs())), Key.E, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(ChooseFolder), Key.O, ModifierKeys.Control | ModifierKeys.Shift));
         foreach (ResultEntry r in AppLog.Recent(200)) AddResult(r, scroll: false);
         Loaded += (_, _) => { if (_results.Count > 0) LogList.ScrollIntoView(_results[^1]); };
@@ -109,6 +111,7 @@ public partial class MainWindow : Window
         if (!double.IsFinite(_oscMHz) || _oscMHz < 5 || _oscMHz > 35) _oscMHz = 20;
         _eraseAll = _settings.GetBool("EraseAll", true);
         _autoNext = _settings.GetBool("AutoNext", false);
+        _paramAfter = _settings.GetBool("ParamAfter", false);
         FileDetails.IsExpanded = _settings.GetBool("FileDetails", false);
         ApplyTheme(_settings.Get("Theme", "System"));
         SyncMenus();
@@ -528,6 +531,9 @@ public partial class MainWindow : Window
         Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
         AutoNextMenu.IsChecked = _autoNext;
         AutoNextCheck.IsChecked = _autoNext;
+        ParamAfterMenu.IsChecked = _paramAfter;
+        ParamAfterCheck.IsChecked = _paramAfter;
+        ParametersMenu.IsEnabled = !_running;
         string theme = _settings.Get("Theme", "System");
         ThemeSystem.IsChecked = theme == "System";
         ThemeLight.IsChecked = theme == "Light";
@@ -675,17 +681,9 @@ public partial class MainWindow : Window
         else StartNow();
     }
 
-    private async void StartUpdate(bool auto)
+    /// <summary>로더를 읽고 설정을 확인. 장치를 기다리기 전에 드러나는 문제는 화면에 알리고 null</summary>
+    private LoaderSet? PrepareLoaders(FirmwareImage? image, UpdateOptions opt)
     {
-        if (_running) return;
-        if (!EnsureImageCurrent() || _image == null || !_imageOk) return;
-        UpdateOptions opt = Options();
-        if (SelectedPort is not string port)
-        {
-            ShowNotice("COM 포트 없음", "USB-시리얼 변환기 꽂기", "");
-            return;
-        }
-
         LoaderSet loaders;
         try
         {
@@ -702,28 +700,43 @@ public partial class MainWindow : Window
             AddLog(LogLevel.Error, $"로더 읽기 실패: {ex.Message}");
             ShowNotice("로더를 읽을 수 없음", "로더 파일이 없거나 손상됨",
                 "프로그램 다시 받기, 외부 로더 사용 중이면 loaders 폴더 비우기");
-            return;
+            return null;
         }
 
         // 설정 · 로더 문제는 장치를 기다리기 전에 알림
         try
         {
-            new UpdateSession(new NullLink(), loaders, _image, opt).CheckSetup();
+            new UpdateSession(new NullLink(), loaders, image, opt).CheckSetup();
         }
         catch (InvalidOperationException ex)
         {
             AddLog(LogLevel.Error, ex.Message);
             ShowNotice("크리스탈 주파수 설정 확인", $"{opt.OscMHz:0.###} MHz로는 115,200 bps 통신 불가",
                 "설정 › 고급 설정에서 보드와 같은 주파수 입력");
-            return;
+            return null;
         }
         catch (InvalidDataException ex)
         {
             AddLog(LogLevel.Error, ex.Message);
             ShowNotice("로더 버전이 맞지 않음", "로더 파일에 설정 블록 없음",
                 "프로그램 다시 받기, 외부 로더 사용 중이면 loaders 폴더 비우기");
+            return null;
+        }
+        return loaders;
+    }
+
+    private async void StartUpdate(bool auto)
+    {
+        if (_running) return;
+        if (!EnsureImageCurrent() || _image == null || !_imageOk) return;
+        UpdateOptions opt = Options();
+        if (SelectedPort is not string port)
+        {
+            ShowNotice("COM 포트 없음", "USB-시리얼 변환기 꽂기", "");
             return;
         }
+
+        if (PrepareLoaders(_image, opt) is not LoaderSet loaders) return;
 
         FirmwareImage image = _image;
         _autoRun = auto;
@@ -749,15 +762,14 @@ public partial class MainWindow : Window
         CancellationToken ct = _cts.Token;
         bool opened = false;
         bool chainNext = false;
+        ISerialLink? link = null;       // 파라미터 창이 이어서 쓰므로 끝날 때 닫음
         var sw = Stopwatch.StartNew();
         double WorkSeconds() => (sw.Elapsed - (_session?.ExcludedWait ?? TimeSpan.Zero)).TotalSeconds;
         try
         {
             UpdateResult r = await Task.Run(() =>
             {
-                using ISerialLink link = port == PortInfo.DemoPort && PortInfo.DemoEnabled
-                    ? DemoDevice(loaders, opt)
-                    : new SerialPortLink(port, opt.RomBaud);
+                link = OpenLink(port, loaders, opt);
                 opened = true;
                 var session = new UpdateSession(link, loaders, image, opt, progress, Log);
                 _session = session;
@@ -774,6 +786,16 @@ public partial class MainWindow : Window
                 ? $"\n{r.RequestedBaud:N0} bps가 안 되어 {r.Baud:N0} bps로 진행"
                 : "";
             string agv = AgvSummary(r.Agv);
+            if (_paramAfter && !_closeAfterRun)
+            {
+                foreach (StepItem s in _steps) s.Complete();
+                SetState(IcoSync, "업데이트 완료, 파라미터 수정 중", "파라미터 창을 닫을 때까지 전원 끄지 말 것, 케이블 빼지 말 것", null);
+                Notify(ok: true);
+                var (read, edited, note) = await EditParameters(_session!.Parameters());
+                if (edited != null) agv = AgvSummary(edited);
+                fell += $"\n{note}";
+                if (!read) Notify(ok: false);
+            }
             // 큰 제목에는 지금 할 일을, 소요 시간은 지표 칸에. CRC · 보율 · 재전송은 상세 로그에
             ShowResult(true, r.Unchanged ? "이미 같은 펌웨어, 케이블 빼고 전원 다시 켜기" : "완료, 케이블 빼고 전원 다시 켜기",
                 $"{agv}{fell}");
@@ -782,7 +804,7 @@ public partial class MainWindow : Window
             _lastOk = true;
             _chainCount = auto ? _chainCount + 1 : 1;
             _prevDone = agv;
-            Notify(ok: true);
+            if (!_paramAfter) Notify(ok: true);
             chainNext = _autoNext;
         }
         catch (OperationCanceledException)
@@ -835,6 +857,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            await CloseLink(link);
             _running = false;
             _cts?.Dispose();
             _cts = null;
@@ -984,6 +1007,7 @@ public partial class MainWindow : Window
 
     private void RequestCancel()
     {
+        if (_editing) return;       // 업데이트는 이미 끝남, 파라미터 창에서 닫음
         CancellationTokenSource? cts = _cts;
         if (cts == null || cts.IsCancellationRequested) return;
         if (_session?.FlashTouched == true)
@@ -1591,6 +1615,7 @@ public partial class MainWindow : Window
         {
             // 작업을 멈추고 결과(history.csv · 포트 닫기)를 남긴 뒤 닫음: 여기서는 닫기를 미루고, 작업이 끝나면 StartUpdate가 다시 Close
             e.Cancel = true;
+            if (_editing) return;
             if (_closeAfterRun)
             {
                 ShowToast("중단하는 중, 끝나면 창 닫힘");
