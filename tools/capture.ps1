@@ -156,7 +156,7 @@ Start-Sleep 2
 $out2 = Join-Path (Split-Path $Out) "app_2808_v2.out"
 python tools/make_sample_out.py $out2 1
 (Get-Item $out2).LastWriteTime = (Get-Date).AddMinutes(-5)
-@{ LastFile = $out2; Recent = "$out2|$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+@{ LastFile = $out2; Recent = "$out2|$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ConfirmFirstUse = '0'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
 $env:DSPU_DEMO_AGV = '83:12'
 $p = Start-Process $Exe -PassThru
@@ -165,7 +165,8 @@ $p.Refresh()
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "23-restart-history"
-Key "{F5}"; ConfirmFirstUse ""
+# '장치에 쓰기 전에 확인'을 끈 상태: 처음 쓰는 파일이어도 확인 창 없이 끝나야 함
+Key "{F5}"
 for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done2 after $i s"; break } }
 Start-Sleep 2
 Shot "24-firmware-changed-separator"

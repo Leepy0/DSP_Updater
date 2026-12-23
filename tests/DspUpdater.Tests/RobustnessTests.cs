@@ -102,6 +102,17 @@ public class TargetCheckTests
         Assert.Null(AgvCheck.Reason(null, []));
         Assert.Contains("확인 불가", AgvCheck.Reason(null, [181]));
     }
+
+    [Fact]
+    public void AskFirstUse_Rules()
+    {
+        var ok = new AgvIdentity(181, 3, ChecksumOk: true, Blank: false);
+        Assert.True(AgvCheck.AskFirstUse(ok, [], ask: true));
+        Assert.False(AgvCheck.AskFirstUse(ok, [], ask: false));
+        Assert.False(AgvCheck.AskFirstUse(ok, [181], ask: true));
+        // 꺼도 장치를 알 수 없으면 물음
+        Assert.True(AgvCheck.AskFirstUse(null, [], ask: false));
+    }
 }
 
 public class LinkFaultTests

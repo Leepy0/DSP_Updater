@@ -70,6 +70,8 @@
                     <Separator />
                     <MenuItem x:Name="AutoNextMenu" Header="연속 작업(_N)" IsCheckable="True" Click="OnAutoNextMenu" />
                     <MenuItem x:Name="ParamAfterMenu" Header="업데이트 후 파라미터 적용(_P)" IsCheckable="True" Click="OnParamAfterMenu" />
+                    <MenuItem x:Name="ConfirmFirstMenu" Header="장치에 쓰기 전에 확인(_W)" IsCheckable="True" Click="OnConfirmFirstMenu"
+                              ToolTip="펌웨어 파일을 처음 쓰는 장치에서 확인 창 표시&#10;꺼도 TYPE이 다르거나 EEPROM 값이 이상하면 확인" />
                     <MenuItem Header="화면 테마(_T)">
                         <MenuItem x:Name="ThemeSystem" Header="시스템 설정 따름(_S)" IsCheckable="True" Click="OnThemeMenu" Tag="System" />
                         <MenuItem x:Name="ThemeLight" Header="밝게(_L)" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />

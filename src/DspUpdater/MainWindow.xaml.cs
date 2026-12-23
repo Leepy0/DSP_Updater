@@ -85,6 +85,7 @@ public partial class MainWindow : Window
     private double _oscMHz;
     private bool _eraseAll;
     private bool _autoNext;
+    private bool _confirmFirst = true;  // 이 펌웨어로 성공한 기록이 없는 장치면 쓰기 전에 확인 창
     private bool _paramAfter;       // 업데이트가 성공하면 같은 연결로 미리 정한 파라미터 값 넣기
 
     public MainWindow()
@@ -114,6 +115,7 @@ public partial class MainWindow : Window
         if (!double.IsFinite(_oscMHz) || _oscMHz < 5 || _oscMHz > 35) _oscMHz = 20;
         _eraseAll = _settings.GetBool("EraseAll", true);
         _autoNext = _settings.GetBool("AutoNext", false);
+        _confirmFirst = _settings.GetBool("ConfirmFirstUse", true);
         _preset = ParamPreset.Parse(_settings.Get("ParamPreset", ""));
         _paramAfter = _settings.GetBool("ParamAfter", false) && _preset.Values.Count > 0;
         FileDetails.IsExpanded = _settings.GetBool("FileDetails", false);
@@ -503,6 +505,13 @@ public partial class MainWindow : Window
         UpdateStatusBar();
     }
 
+    private void OnConfirmFirstMenu(object sender, RoutedEventArgs e)
+    {
+        _confirmFirst = ConfirmFirstMenu.IsChecked;
+        _settings.Set("ConfirmFirstUse", _confirmFirst);
+        _settings.Save();
+    }
+
     private void OnFileDetailsToggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -535,6 +544,7 @@ public partial class MainWindow : Window
         Baud625.IsChecked = _baud == 625000;
         Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = Baud625.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
         AutoNextMenu.IsChecked = _autoNext;
+        ConfirmFirstMenu.IsChecked = _confirmFirst;
         AutoNextCheck.IsChecked = _autoNext;
         ParamAfterMenu.IsChecked = _paramAfter;
         ParamAfterCheck.IsChecked = _paramAfter;
@@ -912,9 +922,12 @@ public partial class MainWindow : Window
         if (_cts?.IsCancellationRequested == true) return false;
         int[] known = AppLog.KnownAgvTypes(image.Path);
         string? reason = AgvCheck.Reason(agv, known);
-        if (reason == null && known.Length == 0)
-            return ConfirmFirstUse(agv, image);
-        if (reason == null) return true;
+        if (reason == null)
+        {
+            if (AgvCheck.AskFirstUse(agv, known, _confirmFirst)) return ConfirmFirstUse(agv, image);
+            if (known.Length == 0) AddLog(LogLevel.Info, $"대상 확인 생략: 처음 쓰는 펌웨어 파일 ({AgvSummary(agv)}), 설정에서 끔");
+            return true;
+        }
         AddLog(LogLevel.Warn, $"대상 확인: {reason}");
         Notify(ok: false);
         bool go = ConfirmDialog.Show(this, "이 장치에 쓸지 확인",

@@ -48,4 +48,12 @@ public static class AgvCheck
             return $"장치는 TYPE {agv.Type} · ID {agv.Id}, 이 펌웨어는 TYPE {known}에 쓰던 파일";
         return null;
     }
+
+    /// <summary>
+    /// Reason이 null일 때: 이 펌웨어로 성공한 기록이 없는 장치에 쓰기 전에 물을지.
+    /// 옵션을 꺼도 TYPE · ID를 읽지 못했으면 물음
+    /// </summary>
+    /// <param name="ask">설정 '장치에 쓰기 전에 확인'</param>
+    public static bool AskFirstUse(AgvIdentity? agv, IReadOnlyCollection<int> knownTypes, bool ask) =>
+        knownTypes.Count == 0 && (ask || agv == null);
 }
