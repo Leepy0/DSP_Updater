@@ -77,6 +77,8 @@ public partial class MainWindow : Window
     private (string Title, string What) _holdInfo;
 
     // 메뉴에서 바꾸는 설정
+    /// <summary>통신 속도 기본값. 트랜시버가 지원하지 않으면 UpdateSession이 115,200으로 내려감</summary>
+    private const int DefaultBaud = 460800;
     private int _baud;
     private int _romBaud;
     private bool _romStepwise;      // 1단 로더 묶음 전송이 실패한 적 있음 → 프로그램을 켜 둔 동안 한 바이트씩 확인
@@ -103,8 +105,9 @@ public partial class MainWindow : Window
         TaskbarItemInfo = new TaskbarItemInfo();
 
         // 설정 파일을 손으로 고쳤거나 손상돼도 고급 설정 창과 같은 범위로 (틀린 값이면 기본값)
-        _baud = _settings.GetInt("Baud", 115200);
-        if (_baud is not (115200 or 230400 or 460800)) _baud = 115200;
+        // "Baud"는 설정 메뉴에서 고를 때만 저장됨: 고른 적 없는 PC(업데이트해 온 PC 포함)는 새 기본값을 씀
+        _baud = _settings.GetInt("Baud", DefaultBaud);
+        if (_baud is not (115200 or 230400 or 460800)) _baud = DefaultBaud;
         _romBaud = _settings.GetInt("RomBaud", 19200);
         if (!RomBaudChoices.Contains(_romBaud)) _romBaud = 19200;
         _oscMHz = _settings.GetDouble("OscMHz", 20);
