@@ -258,6 +258,11 @@ public class ParameterTests
     [InlineData(115200, 115200)]
     [InlineData(460800, 460800)]
     [InlineData(230400, 460800)]
+    [InlineData(625000, 625000)]
+    [InlineData(625000, 460800)]
+    [InlineData(625000, 115200)]
+    [InlineData(115200, 625000)]
+    [InlineData(460800, 625000)]
     [InlineData(460800, 115200)]
     public void SecondConnect_WithoutPowerCycle_JoinsKernel(int first, int second)
     {
@@ -313,6 +318,23 @@ public class ParameterTests
         FirmwareImage img = Sim.Make(new UpdateOptions()).Image;
         var s = new UpdateSession(dev, TestImages.Loaders(), img, new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 2 });
         s.Run(CancellationToken.None);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    /// <summary>도는 커널에 625,000으로 붙으려다 안 되면 460,800 (이미 460,800이면 유지). 커널 RAM은 그대로</summary>
+    [Theory]
+    [InlineData(115200, 500_000, int.MaxValue)]
+    [InlineData(460800, 500_000, int.MaxValue)]
+    [InlineData(115200, int.MaxValue, 500_000)]
+    [InlineData(460800, int.MaxValue, 500_000)]
+    public void Join625000_Unsupported_Uses460800(int first, int portMax, int longFrames)
+    {
+        var (dev, _) = Device();
+        new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = first, WaitDeviceSeconds = 2 }).Connect(CancellationToken.None);
+        (dev.PortMaxBaud, dev.MaxBaudLongFrames) = (portMax, longFrames);
+        FirmwareImage img = Sim.Make(new UpdateOptions()).Image;
+        var s = new UpdateSession(dev, TestImages.Loaders(), img, new UpdateOptions { TargetBaud = 625000, WaitDeviceSeconds = 2 });
+        Assert.Equal(460800, s.Run(CancellationToken.None).Baud);
         Sim.AssertFlashMatches(dev, img);
     }
 

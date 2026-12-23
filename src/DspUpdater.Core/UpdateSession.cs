@@ -313,7 +313,7 @@ public sealed class UpdateSession
     /// <summary>앞 작업의 커널이 돌고 있는지 쓰는 보율마다 PING. 없으면 ROM 보율로 되돌리고 false</summary>
     private bool FindKernel(CancellationToken ct)
     {
-        foreach (int baud in new[] { _opt.TargetBaud, _opt.SafeBaud, 460800, 230400 }.Distinct())
+        foreach (int baud in new[] { _opt.TargetBaud, _opt.SafeBaud, 625000, 460800, 230400 }.Distinct())
         {
             if (!PortAccepts(baud)) continue;
             byte role, major, minor;
@@ -371,11 +371,7 @@ public sealed class UpdateSession
         foreach (UpdateStage s in new[] { UpdateStage.LoadStage1, UpdateStage.SwitchBaud, UpdateStage.LoadKernel }) _weights[s] = 0;
         Begin(UpdateStage.LoadKernel, "실행 중인 로더에 연결 중");
         _dev.Resync(ct);
-        int now = _link.BaudRate;
-        var (brr, _, err) = F2808.Brr(lspclkHz, _opt.TargetBaud);
-        var (nowBrr, _, _) = F2808.Brr(lspclkHz, now);
-        if (now != _opt.TargetBaud && Math.Abs(err) <= 2.5 && !TryBaud(_opt.TargetBaud, brr, now, nowBrr, ct))
-            Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 통신 실패, {now} bps로 진행");
+        RaiseBaud(lspclkHz, ct);
         var (_, major, minor) = _dev.Ping(300, 3, ct);
         SetKernel(major, minor);
         Log(LogLevel.Info, $"실행 중인 커널 v{major}.{minor}에 이어서 연결 ({_link.BaudRate} bps), 로더 전송 생략");
@@ -448,24 +444,55 @@ public sealed class UpdateSession
         if (role != 1) throw new LinkException($"1단 로더가 아닌 장치 응답 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
         Report(0.5, $"{_opt.SafeBaud} bps 연결");
 
-        if (_opt.TargetBaud > _opt.SafeBaud)
-        {
-            var (brr, _, err) = F2808.Brr(lspclkHz, _opt.TargetBaud);
-            var (safeBrr, _, _) = F2808.Brr(lspclkHz, _opt.SafeBaud);
-            if (Math.Abs(err) > 2.5)
-            {
-                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 오차 {err:0.0}%, {_opt.SafeBaud} bps 사용");
-            }
-            else if (!TryBaud(_opt.TargetBaud, brr, _opt.SafeBaud, safeBrr, ct))
-            {
-                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 통신 실패, {_opt.SafeBaud} bps로 진행");
-            }
-        }
+        if (_opt.TargetBaud > _opt.SafeBaud) RaiseBaud(lspclkHz, ct);
         Log(LogLevel.Info, $"통신 속도 {_link.BaudRate} bps");
     }
 
+    private const int MidBaud = 460800;
+
+    /// <summary>지금 보율에서 목표 보율로. 460,800보다 빠른 목표가 안 되면 460,800을 시도하고, 그것도 안 되면 지금 보율 유지</summary>
+    private void RaiseBaud(double lspclkHz, CancellationToken ct)
+    {
+        int now = _link.BaudRate;
+        var (nowBrr, _, _) = F2808.Brr(lspclkHz, now);
+        int[] tries = _opt.TargetBaud > MidBaud ? [_opt.TargetBaud, MidBaud] : [_opt.TargetBaud];
+        foreach (int baud in tries)
+        {
+            if (baud == now) break;
+            var (brr, _, err) = F2808.Brr(lspclkHz, baud);
+            if (Math.Abs(err) > 2.5)
+                Log(LogLevel.Warn, $"{baud} bps 오차 {err:0.0}%, 사용 안 함");
+            else if (TryBaud(baud, brr, now, nowBrr, ct))
+                break;
+        }
+        if (_link.BaudRate != _opt.TargetBaud)
+            Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 사용 불가, {_link.BaudRate} bps로 진행");
+    }
+
     /// <summary>
-    /// BAUD 명령 → PC도 전환 → PING. 실패하면 안전 보율로 되돌림.
+    /// 새 보율로 가장 긴 블록 2개를 보내 봄. 1단 로더는 커널이 들어갈 RAM에 씀(곧 덮어씀).
+    /// 커널에는 WRITE가 없어 아무것도 쓰지 않고 명령 오류로 답함: CRC까지 맞게 받았다는 뜻이므로 통과.
+    /// PING처럼 짧은 프레임만 되고 긴 블록은 깨지는 링크를 플래시를 지우기 전에 걸러 냄
+    /// </summary>
+    private void TestLongFrames(CancellationToken ct)
+    {
+        var words = new ushort[Frame.MaxDataWords];
+        for (int i = 0; i < words.Length; i++)
+            words[i] = (i & 3) switch { 0 => 0x5555, 1 => 0xFF00, 2 => 0x0000, _ => (ushort)(i * 40503) };
+        for (int i = 0; i < 2; i++)
+        {
+            try
+            {
+                _dev.WriteRam(F2808.KernelConfigAddr, words, ct, timeoutMs: 200, retries: 1);
+            }
+            catch (DeviceException ex) when (ex.StatusCode == Status.BadCommand)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// BAUD 명령 → PC도 전환 → PING, 긴 블록 확인. 실패하면 안전 보율로 되돌림.
     /// 장치는 새 보율에서 정상 프레임을 하나라도 받으면 그 보율에 머물고, 1초 안에 못 받으면 스스로 복귀함.
     /// PC→장치만 되고 장치→PC가 깨지는 링크(트랜시버 상한 · USB-시리얼 수신 오차)에서는 장치가 새 보율에 남으므로
     /// 새 보율로 BAUD(안전 보율)를 한 번 더 보내 되돌린 뒤 안전 보율로 확인
@@ -497,15 +524,16 @@ public sealed class UpdateSession
         try
         {
             _dev.Ping(150, 3, ct);
+            TestLongFrames(ct);
             return true;
         }
         catch (LinkException)
         {
-            Log(LogLevel.Warn, $"{baud} bps 응답 없음, {fallback} bps로 되돌림");
+            Log(LogLevel.Warn, $"{baud} bps 통신 불안정, {fallback} bps로 되돌림");
         }
         try
         {
-            _dev.SetBaud(fallbackBrr, ct, timeoutMs: 150, retries: 1);   // 장치가 새 보율에 머물렀을 때만 닿음, 응답은 못 받아도 됨
+            _dev.SetBaud(fallbackBrr, ct, timeoutMs: 150, retries: 3);   // 장치가 새 보율에 머물렀을 때만 닿음, 응답은 못 받아도 됨
         }
         catch (LinkException)
         {

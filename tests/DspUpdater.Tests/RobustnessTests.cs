@@ -311,6 +311,38 @@ public class LinkFaultTests
     }
 }
 
+/// <summary>625,000 bps: 안 되면 460,800, 115,200 순으로 낮춤</summary>
+public class Baud625Tests
+{
+    [Theory]
+    [InlineData(1_000_000, int.MaxValue, int.MaxValue, int.MaxValue, 625000)]    // 모두 지원
+    [InlineData(500_000, int.MaxValue, int.MaxValue, int.MaxValue, 460800)]      // 보드가 625,000을 못 받음
+    [InlineData(1_000_000, 500_000, int.MaxValue, int.MaxValue, 460800)]         // 장치 → PC만 깨짐
+    [InlineData(1_000_000, int.MaxValue, 500_000, int.MaxValue, 460800)]         // PC 포트가 625,000 미지원
+    [InlineData(1_000_000, int.MaxValue, 115_200, int.MaxValue, 115200)]         // 내장 COM 포트 (상한 115,200)
+    [InlineData(1_000_000, int.MaxValue, int.MaxValue, 500_000, 460800)]         // PING은 되고 긴 블록만 깨짐
+    [InlineData(1_000_000, int.MaxValue, int.MaxValue, 200_000, 115200)]
+    [InlineData(250_000, int.MaxValue, int.MaxValue, int.MaxValue, 115200)]      // MAX3232급 트랜시버
+    public void UsesFastestWorkingBaud(int board, int toPc, int pcPort, int longFrames, int expected)
+    {
+        var (dev, s, img) = Sim.Make(new UpdateOptions { TargetBaud = 625000 });
+        (dev.MaxBaud, dev.MaxBaudDeviceToPc, dev.PortMaxBaud, dev.MaxBaudLongFrames) = (board, toPc, pcPort, longFrames);
+        UpdateResult r = s.Run(CancellationToken.None);
+        Assert.Equal(expected, r.Baud);
+        Assert.Equal(expected < 625000, r.BaudFellBack);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void Default460800_OnBuiltInComPort_Uses115200()
+    {
+        var (dev, s, img) = Sim.Make(new UpdateOptions { TargetBaud = 460800 });
+        dev.PortMaxBaud = 115200;
+        Assert.Equal(115200, s.Run(CancellationToken.None).Baud);
+        Sim.AssertFlashMatches(dev, img);
+    }
+}
+
 /// <summary>속도 개선: 쓰는 동안 다음 블록 수신(커널 v1.2) · 1단 로더 echo 묶음 확인</summary>
 public class PipelineTests
 {
