@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DspUpdater</RootNamespace>
     <AssemblyName>DspUpdater</AssemblyName>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <Product>DSP Updater</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>

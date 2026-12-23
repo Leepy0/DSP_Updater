@@ -183,7 +183,7 @@ $p.Kill()
 Remove-Item Env:DSPU_DEMO
 Remove-Item Env:DSPU_DEMO_AGV -ErrorAction SilentlyContinue
 
-# ───── 파라미터: 단독(Ctrl+E) → 범위 밖 입력 → 저장 확인 → 저장 결과, 이어서 업데이트 후 같은 연결로 수정 ─────
+# ───── 파라미터: 단독(Ctrl+E) → 범위 밖 입력 → 저장 확인 → 저장 결과, 이어서 미리 정한 값을 업데이트 후 적용 ─────
 function StartDemo([string]$after) {
   @{ LastFile = $Out; Recent = "$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ParamAfter = $after; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
     ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
@@ -227,12 +227,12 @@ ClickEl (Find "장치에 저장 (2개)" $AE::RootElement); Start-Sleep 1; Shot "
 ClickEl (Find "장치에 저장" $AE::RootElement); Start-Sleep 4; Shot "36-parameters-saved"
 ClickEl (Find "닫기" $AE::RootElement); Start-Sleep 2; Shot "37-parameters-done"
 $p.Kill(); Start-Sleep 2
-StartDemo '1'
-Key "{F5}"; WaitName "DRS 새 값" 120 | Out-Null; Start-Sleep 1; Shot "38-parameters-after-update"
-SetParam "ID_" "7"
-ClickEl (Find "장치에 저장 (1개)" $AE::RootElement); Start-Sleep 1
-ClickEl (Find "장치에 저장" $AE::RootElement); Start-Sleep 4
-ClickEl (Find "닫기" $AE::RootElement); Start-Sleep 2; Shot "39-update-and-parameters-done"
+# 미리 정한 값: 정하는 창 → 시작 전 화면 → 업데이트가 끝나면 자동 저장
+StartDemo '0'
+ClickEl (Find "적용할 값 정하기" $win); WaitName "DRS 새 값" 20 | Out-Null; Start-Sleep 1
+SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"; Shot "38-preset-edit"
+ClickEl (Find "저장 (3개)" $AE::RootElement); Start-Sleep 1; Shot "43-preset-ready"
+Key "{F5}"; WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-Null; Start-Sleep 1; Shot "39-preset-applied"
 $p.Kill(); Start-Sleep 2
 Remove-Item Env:DSPU_DEMO
 SetRes $old.Width $old.Height

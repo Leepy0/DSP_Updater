@@ -216,6 +216,59 @@ public static class ParamTable
 /// <param name="Words">쓴 뒤의 전체 내용 (체크섬 포함)</param>
 public sealed record ParamPlan(ushort[] Words, IReadOnlyList<ParamDef> Changed, IReadOnlyList<ParamDef> Invalid);
 
+/// <summary>
+/// 업데이트할 때마다 장치에 넣을 값. 정한 번호만 쓰고 나머지는 장치 값 그대로.
+/// AGV ID는 장치마다 달라야 하므로 넣지 못함
+/// </summary>
+/// <param name="NewApp">값을 정할 때 쓴 표 (새 앱 / 레거시). 뜻이 다른 번호를 엉뚱한 장치에 쓰지 않게 함께 보관</param>
+public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Values)
+{
+    public static ParamPreset Empty { get; } = new(false, new Dictionary<int, short>());
+
+    /// <summary>미리 정할 수 있는 파라미터</summary>
+    public static IReadOnlyList<ParamDef> Table(bool newApp) =>
+        (newApp ? ParamTable.NewApp : ParamTable.Legacy).Where(d => d.Addr != AgvIdentity.IdAddr).ToArray();
+
+    /// <summary>정한 값을 메뉴 순서로: "DRS 35, LOS 20"</summary>
+    public IReadOnlyList<string> Texts =>
+        Table(NewApp).Where(d => Values.ContainsKey(d.Addr)).Select(d => $"{d.Name} {d.Format(Values[d.Addr])}").ToArray();
+
+    /// <summary>설정 파일에 두는 모양: "legacy;1=35;2=20"</summary>
+    public string ToText() => string.Join(";", new[] { NewApp ? "new" : "legacy" }
+        .Concat(Values.OrderBy(v => v.Key).Select(v => string.Create(CultureInfo.InvariantCulture, $"{v.Key}={v.Value}"))));
+
+    /// <summary>읽을 수 없거나 허용하지 않는 항목이 하나라도 있으면 전체를 버림 (일부만 적용되지 않게)</summary>
+    public static ParamPreset Parse(string text)
+    {
+        string[] f = text.Split(';');
+        if (f[0] is not ("new" or "legacy")) return Empty;
+        bool newApp = f[0] == "new";
+        var table = Table(newApp).ToDictionary(d => d.Addr);
+        var values = new Dictionary<int, short>();
+        foreach (string item in f.Skip(1))
+        {
+            string[] kv = item.Split('=');
+            if (kv.Length != 2 || !int.TryParse(kv[0], NumberStyles.None, CultureInfo.InvariantCulture, out int a)
+                || !short.TryParse(kv[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out short v)
+                || !table.TryGetValue(a, out ParamDef? d) || !d.Allows(v) || !values.TryAdd(a, v)) return Empty;
+        }
+        return new ParamPreset(newApp, values);
+    }
+
+    /// <summary>장치에서 읽은 값에 적용한 결과. 하나라도 쓸 수 없으면 아무것도 쓰지 않도록 이유만 돌려줌</summary>
+    public (ParamPlan? Plan, string? Problem) Check(IReadOnlyList<ushort> words)
+    {
+        if (words.Take(AgvIdentity.ParamWords).All(w => w == 0xFFFF)) return (null, "장치 EEPROM이 비어 있음");
+        var device = ParamTable.For(words).ToDictionary(d => d.Addr);
+        var other = Table(NewApp).Where(d => Values.ContainsKey(d.Addr) && device[d.Addr].Name != d.Name).Select(d => d.Name).ToList();
+        if (other.Count > 0) return (null, $"이 장치에서는 뜻이 다른 파라미터: {string.Join(", ", other)}");
+        ParamPlan plan = ParamTable.Plan(words, Values);
+        return plan.Invalid.Count > 0
+            ? (null, $"범위 밖 값: {string.Join(", ", plan.Invalid.Select(d => $"{d.Name} {d.Format((short)plan.Words[d.Addr])}"))}")
+            : (plan, null);
+    }
+}
+
 /// <summary>장치 EEPROM이 화면에 읽어 둔 내용과 달라 쓰지 않음</summary>
 public sealed class EepromChangedException() : Exception("장치 EEPROM이 읽은 뒤 바뀜");
 
