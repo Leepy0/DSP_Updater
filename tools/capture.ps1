@@ -183,6 +183,43 @@ $p.Kill()
 Remove-Item Env:DSPU_DEMO
 Remove-Item Env:DSPU_DEMO_AGV -ErrorAction SilentlyContinue
 
+# ───── 파라미터: 단독(Ctrl+E) → 범위 밖 입력 → 저장 확인 → 저장 결과, 이어서 업데이트 후 같은 연결로 수정 ─────
+function StartDemo([string]$after) {
+  @{ LastFile = $Out; Recent = "$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ParamAfter = $after; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+    ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+  $env:DSPU_DEMO = '1'
+  $script:p = Start-Process $Exe -PassThru
+  Start-Sleep 12
+  $script:p.Refresh()
+  [W]::SetForegroundWindow($script:p.MainWindowHandle) | Out-Null
+  $script:win = $AE::FromHandle($script:p.MainWindowHandle)
+}
+function WaitName([string]$name, [int]$sec) {
+  $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name)
+  for ($i = 0; $i -lt $sec * 2; $i++) {
+    if ($AE::RootElement.FindFirst($TS::Descendants, $c)) { return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  Write-Host "timeout: $name"; return $false
+}
+function SetParam([string]$name, [string]$value) { ClickEl (Find "$name 새 값" $AE::RootElement); Key "^a"; Key $value }
+StartDemo '0'
+Key "^e"; WaitName "DRS 새 값" 60 | Out-Null; Start-Sleep 1; Shot "32-parameters"
+SetParam "DRS" "99"; Shot "33-parameters-out-of-range"
+SetParam "DRS" "35"; SetParam "WS" "20.5"; Shot "34-parameters-edited"
+ClickEl (Find "장치에 저장 (2개)" $AE::RootElement); Start-Sleep 1; Shot "35-parameters-confirm"
+ClickEl (Find "장치에 저장" $AE::RootElement); Start-Sleep 4; Shot "36-parameters-saved"
+ClickEl (Find "닫기" $AE::RootElement); Start-Sleep 2; Shot "37-parameters-done"
+$p.Kill(); Start-Sleep 2
+StartDemo '1'
+Key "{F5}"; WaitName "DRS 새 값" 120 | Out-Null; Start-Sleep 1; Shot "38-parameters-after-update"
+SetParam "ID_" "7"
+ClickEl (Find "장치에 저장 (1개)" $AE::RootElement); Start-Sleep 1
+ClickEl (Find "장치에 저장" $AE::RootElement); Start-Sleep 4
+ClickEl (Find "닫기" $AE::RootElement); Start-Sleep 2; Shot "39-update-and-parameters-done"
+$p.Kill(); Start-Sleep 2
+Remove-Item Env:DSPU_DEMO
+
 # 펌웨어 폴더: 켤 때 .out 목록(수정시간 내림차순) → 목록에서 다른 파일 선택 → 새로 고침 → 없는 폴더
 $fw = Join-Path (Split-Path $Out) "firmware"
 New-Item -ItemType Directory -Force $fw | Out-Null

@@ -1,7 +1,7 @@
 /*
  * DSP Updater 플래시 커널 (RAM 0x8000~0xA7FF, 수신 링 0xA800~0xB7FF, 1단 로더가 적재)
  *
- * PING / BAUD / ERASE / PROG / CRC / RESET / EEREAD (docs/protocol.md).
+ * PING / BAUD / ERASE / PROG / CRC / RESET / EEREAD / EEWRITE (docs/protocol.md).
  * TI F280x Flash API (SPRC193, Flash2808 라이브러리)를 RAM에서 실행한다.
  */
 #include "proto.h"
@@ -26,12 +26,18 @@ static Uint16 g_csm_ok;
 static Uint32 g_khz;
 
 /*
- * Microwire EEPROM (93C56/66 x16) 읽기 전용. 핀·순서는 AGV DSP 앱(AGV_Backup.c)과 같음
+ * Microwire EEPROM (93C56/66 x16). 핀·순서는 AGV DSP 앱(AGV_Backup.c)과 같음
  * CS=GPIO31(고 활성) SK=GPIO30 DI=GPIO32(DSP→EEPROM) DO=GPIO33(EEPROM→DSP)
  * READ = 1 10 a7..a0 (11비트, MSB 먼저, SK 상승 에지 래치) → SK 16번, 상승 뒤 DO 샘플
- * EWEN·WRITE는 보내지 않으므로 EEPROM 내용은 바뀌지 않음
+ * WRITE = 1 01 a7..a0 + 16비트, CS를 내리면 칩이 쓰기 시작. 앞뒤로 EWEN(쓰기 허용)·EWDS(쓰기 금지)
+ * EEWRITE 명령이 올 때만 쓰고, 그 밖에는 EEPROM 내용을 바꾸지 않음
  */
 #define EE_MAX_WORDS 7
+#define EE_WR_END    128        /* 쓰기는 0~127만: 앱이 쓰는 범위, 128워드 칩에서 주소가 겹치지 않게 */
+#define EE_OP_EWEN   0x4C0
+#define EE_OP_EWDS   0x400
+#define EE_OP_WRITE  0x500
+#define EE_OP_READ   0x600
 #if (1 + 2 * EE_MAX_WORDS) > RESP_MAX
 #error "EEREAD 응답이 RESP_MAX를 넘음 (PC DeviceClient.EeMaxWords와 함께 바꿀 것)"
 #endif
@@ -66,17 +72,28 @@ static void ee_init(void)
     EDIS;
 }
 
-static Uint16 ee_read(Uint16 addr)
+static void ee_begin(void)                  /* 앞 더미 클록 (앱과 같음) */
 {
-    Uint16 i, cmd = 0x600 | (addr & 0xFF), d = 0;
+    ee_cs(1); ee_delay(); ee_sk(1); ee_delay(); ee_sk(0); ee_delay();
+}
 
-    ee_cs(1); ee_delay(); ee_sk(1); ee_delay(); ee_sk(0); ee_delay();   /* 앞 더미 클록 (앱과 같음) */
-    for (i = 0; i < 11; i++)
+static void ee_shift(Uint16 v, Uint16 bits)
+{
+    Uint16 i;
+    for (i = 0; i < bits; i++)
     {
-        ee_di((cmd >> (10 - i)) & 1);
+        ee_di((v >> (bits - 1 - i)) & 1);
         ee_sk(0); ee_delay(); ee_sk(1); ee_delay();
     }
     ee_di(0); ee_sk(0); ee_delay();
+}
+
+static Uint16 ee_read(Uint16 addr)
+{
+    Uint16 i, d = 0;
+
+    ee_begin();
+    ee_shift(EE_OP_READ | (addr & 0xFF), 11);
     for (i = 0; i < 16; i++)
     {
         ee_sk(1); ee_delay();
@@ -86,6 +103,31 @@ static Uint16 ee_read(Uint16 addr)
     ee_sk(1); ee_delay(); ee_sk(0); ee_delay();
     ee_cs(0); ee_delay(); ee_sk(1); ee_delay(); ee_sk(0); ee_delay();
     return d;
+}
+
+static void ee_op(Uint16 op)                /* EWEN · EWDS */
+{
+    ee_begin();
+    ee_shift(op, 11);
+    ee_sk(1); ee_delay(); ee_sk(0); ee_delay();
+    ee_cs(0); ee_delay();
+}
+
+/* 한 워드 쓰기. 같은 값이면 쓰지 않음(수명). 1 = 다시 읽은 값이 같음 */
+static Uint16 ee_write(Uint16 addr, Uint16 v)
+{
+    Uint32 start;
+
+    if (ee_read(addr) == v) return 1;
+    ee_op(EE_OP_EWEN);
+    ee_begin();
+    ee_shift(EE_OP_WRITE | (addr & 0xFF), 11);
+    ee_shift(v, 16);
+    ee_cs(0);
+    start = timer_now();                    /* 칩 쓰기 시간: 앱은 5 ms, 여기서는 10 ms */
+    while ((Uint32)(start - timer_now()) < g_khz * 10UL) { }
+    ee_op(EE_OP_EWDS);
+    return ee_read(addr) == v;
 }
 
 /*
@@ -173,8 +215,8 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
     case CMD_PING:
         resp[0] = ST_OK;
         resp[1] = ROLE_KERNEL;
-        resp[2] = 1;            /* 커널 v1.2: 쓰는 동안 수신 (PC가 여러 블록을 이어 보냄) */
-        resp[3] = 2;
+        resp[2] = 1;            /* 커널 v1.3: 1.2부터 쓰는 동안 수신 (PC가 여러 블록을 이어 보냄), 1.3부터 EEWRITE */
+        resp[3] = 3;
         st = Flash_APIVersionHex();     /* 0x0302: 기록용 */
         resp[4] = st & 0xFF;
         resp[5] = st >> 8;
@@ -240,6 +282,18 @@ static Uint16 handle(const Frame *f, Uint16 *resp, Uint16 *after)
             resp[2 + 2 * i] = st >> 8;
         }
         return 1 + 2 * n;
+
+    case CMD_EEWRITE:
+        if (f->len < 6) { resp[0] = ST_BAD_LEN; return 1; }
+        addr = f->w[0];
+        n = f->w[1];
+        if (n == 0 || n > EE_MAX_WORDS || addr >= EE_WR_END || addr + n > EE_WR_END) { resp[0] = ST_BAD_ADDR; return 1; }
+        if (f->len < 4 + 2 * n) { resp[0] = ST_BAD_LEN; return 1; }
+        ee_init();
+        for (i = 0; i < n; i++)
+            if (!ee_write((Uint16)addr + i, f->w[2 + i])) return flash_result(resp, ST_VERIFY, (Uint16)addr + i);
+        resp[0] = ST_OK;
+        return 1;
 
     case CMD_RESET:
         *after = AFTER_RESET;

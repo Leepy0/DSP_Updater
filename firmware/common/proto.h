@@ -15,7 +15,8 @@
 #define CMD_PROG    0x11
 #define CMD_CRC     0x12
 #define CMD_RESET   0x13
-#define CMD_EEREAD  0x14    /* 커널: Microwire EEPROM 읽기 (읽기 전용) */
+#define CMD_EEREAD  0x14    /* 커널: Microwire EEPROM 읽기 */
+#define CMD_EEWRITE 0x15    /* 커널: Microwire EEPROM 쓰기 (0~127, 쓴 뒤 다시 읽어 비교) */
 
 #define ST_OK        0
 #define ST_BAD_LEN   1

@@ -188,7 +188,7 @@ public sealed class DeviceClient(ISerialLink link)
         return Frame.U32(r, 0);
     }
 
-    /// <summary>커널: Microwire EEPROM 읽기 (한 번에 최대 7워드, 읽기 전용)</summary>
+    /// <summary>커널: Microwire EEPROM 읽기 (한 번에 최대 7워드)</summary>
     public ushort[] EeRead(ushort addr, int count, CancellationToken ct)
     {
         var result = new ushort[count];
@@ -203,6 +203,23 @@ public sealed class DeviceClient(ISerialLink link)
             for (int i = 0; i < n; i++) result[done + i] = Frame.U16(r, 2 * i);
         }
         return result;
+    }
+
+    /// <summary>
+    /// 커널 v1.3+: Microwire EEPROM 쓰기 (주소 0~127). 장치가 워드마다 다시 읽어 비교하고, 다르면 VerifyError(FlashStatus = 주소).
+    /// 워드당 약 10 ms. 재전송은 장치가 seq로 걸러 다시 쓰지 않음
+    /// </summary>
+    public void EeWrite(ushort addr, ReadOnlySpan<ushort> words)
+    {
+        for (int done = 0; done < words.Length; done += EeMaxWords)
+        {
+            int n = Math.Min(EeMaxWords, words.Length - done);
+            var p = new List<byte>();
+            Frame.PutU16(p, (ushort)(addr + done));
+            Frame.PutU16(p, (ushort)n);
+            for (int i = 0; i < n; i++) Frame.PutU16(p, words[done + i]);
+            Transact(Cmd.EeWrite, p.ToArray(), 1000);
+        }
     }
 
     public const int EeMaxWords = 7;

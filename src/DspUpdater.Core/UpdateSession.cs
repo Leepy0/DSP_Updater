@@ -69,7 +69,7 @@ public sealed class UpdateSession
 {
     private readonly ISerialLink _link;
     private readonly LoaderSet _loaders;
-    private readonly FirmwareImage _image;
+    private readonly FirmwareImage? _imageOrNull;
     private readonly UpdateOptions _opt;
     private readonly IProgress<UpdateProgress>? _progress;
     private readonly Action<LogLevel, string>? _log;
@@ -79,19 +79,23 @@ public sealed class UpdateSession
     private readonly Dictionary<UpdateStage, TimeSpan> _stageTimes = new();
     private UpdateStage _stage;
     private TimeSpan _stageStart;
+    private bool _eepromWrite;           // 커널 v1.3+ (EEWRITE)
     private int _programWindow = 1;     // 커널 v1.2+는 쓰는 동안 다음 블록을 받음 (LoadKernel에서 정함)
 
-    public UpdateSession(ISerialLink link, LoaderSet loaders, FirmwareImage image, UpdateOptions opt,
+    /// <param name="image">null이면 연결만 가능 (Connect로 파라미터 읽기 · 쓰기)</param>
+    public UpdateSession(ISerialLink link, LoaderSet loaders, FirmwareImage? image, UpdateOptions opt,
                          IProgress<UpdateProgress>? progress = null, Action<LogLevel, string>? log = null)
     {
         _link = link;
         _loaders = loaders;
-        _image = image;
+        _imageOrNull = image;
         _opt = opt;
         _progress = progress;
         _log = log;
         _dev = new DeviceClient(link);
     }
+
+    private FirmwareImage _image => _imageOrNull ?? throw new InvalidOperationException("펌웨어 파일 없음");
 
     /// <summary>erase를 시작했는지 (이후 중단하면 장치에 앱이 없음)</summary>
     public bool FlashTouched { get; private set; }
@@ -122,10 +126,42 @@ public sealed class UpdateSession
     /// <summary>지울 섹터 (비교 결과). 지우기 전이면 null</summary>
     public IReadOnlyList<char>? EraseSectors { get; private set; }
 
+    /// <summary>
+    /// Run이나 Connect가 끝난 뒤 같은 연결에서 EEPROM 파라미터 읽기 · 쓰기. 커널은 전원을 끌 때까지 계속 돌고 있음.
+    /// 링크를 닫기 전까지만 사용
+    /// </summary>
+    public ParameterSession Parameters() => new(_dev, _eepromWrite);
+
+    /// <summary>펌웨어는 그대로 두고 커널까지만 올림 (파라미터만 읽기 · 쓰기)</summary>
+    public void Connect(CancellationToken ct)
+    {
+        _sw.Restart();
+        EstimateConnect();
+        try
+        {
+            ConnectKernel(ct);
+        }
+        catch (LinkException le) when (le.Fix == null)
+        {
+            var (what, fix) = Friendly(_stage);
+            throw new LinkException(what, fix, le.Message);
+        }
+    }
+
+    private void ConnectKernel(CancellationToken ct)
+    {
+        double lspclk = F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1e6;
+        WaitDevice(ct);
+        if (_opt.WaitDeviceSeconds == null) ExcludedWait = _sw.Elapsed;
+        LoadStage1(lspclk, ct);
+        SwitchBaud(lspclk, ct);
+        LoadKernel(ct);
+        ReadAgv(ct);
+    }
+
     public UpdateResult Run(CancellationToken ct)
     {
         _sw.Restart();
-        double lspclk = F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1e6;
         var chunks = PlanChunks();
         int[] sectors = (_opt.EraseAll ? Enumerable.Range(0, 4) : _image.UsedSectors).ToArray();
         Estimate(chunks.Sum(c => c.Words.Length), sectors.Length);
@@ -133,12 +169,7 @@ public sealed class UpdateSession
         int programmed = 0;
         try
         {
-            WaitDevice(ct);
-            if (_opt.WaitDeviceSeconds == null) ExcludedWait = _sw.Elapsed;
-            LoadStage1(lspclk, ct);
-            SwitchBaud(lspclk, ct);
-            LoadKernel(ct);
-            ReadAgv(ct);
+            ConnectKernel(ct);
             if (ConfirmTarget != null && !ConfirmTarget(Agv))
             {
                 Log(LogLevel.Warn, "지우기 전 확인에서 중단, 장치 변경 없음");
@@ -406,6 +437,7 @@ public sealed class UpdateSession
         var (role, major, minor) = _dev.Ping(300, 6, ct);
         if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
         _programWindow = major > 1 || minor >= 2 ? DeviceClient.ProgramWindow : 1;
+        _eepromWrite = major > 1 || minor >= 3;
         string api = _dev.LastPingExtra is ushort v ? $", Flash API 0x{v:X4}" : "";
         Log(LogLevel.Info, $"플래시 커널 v{major}.{minor} 실행 ({total} 워드, {Elapsed(UpdateStage.LoadKernel):0.0}초{api})");
     }
@@ -628,6 +660,16 @@ public sealed class UpdateSession
 
     private void Estimate(int programWords, int sectorCount)
     {
+        EstimateConnect();
+        double baud = Math.Max(_opt.SafeBaud, _opt.TargetBaud);
+        _weights[UpdateStage.Erase] = sectorCount * 2.0 + 0.2;
+        _weights[UpdateStage.Program] = Math.Max(programWords * 2 * 10.0 / baud, programWords * 50e-6) + 0.2;   // 받으면서 씀: 느린 쪽이 시간을 정함
+        _weights[UpdateStage.Verify] = 0.5;
+        _weights[UpdateStage.Finalize] = 0.1;
+    }
+
+    private void EstimateConnect()
+    {
         // ROM: 묶음마다 보내기 + 마지막 echo 1바이트 + 변환기 지연(약 2 ms, FTDI 기본 설정이면 최대 16 ms)
         int romBytes = _loaders.Stage1.ToStream().Length, romWindow = Math.Clamp(_opt.RomEchoWindow, 1, 32);
         double rom = romBytes * 10.0 / _opt.RomBaud + Math.Ceiling((double)romBytes / romWindow) * (10.0 / _opt.RomBaud + 0.002);
@@ -636,10 +678,6 @@ public sealed class UpdateSession
         _weights[UpdateStage.LoadStage1] = rom;
         _weights[UpdateStage.SwitchBaud] = 0.3;
         _weights[UpdateStage.LoadKernel] = _loaders.Kernel.TotalWords * 2 * 10.0 / baud + 0.2;
-        _weights[UpdateStage.Erase] = sectorCount * 2.0 + 0.2;
-        _weights[UpdateStage.Program] = Math.Max(programWords * 2 * 10.0 / baud, programWords * 50e-6) + 0.2;   // 받으면서 씀: 느린 쪽이 시간을 정함
-        _weights[UpdateStage.Verify] = 0.5;
-        _weights[UpdateStage.Finalize] = 0.1;
     }
 
     /// <summary>예상 소요 시간(초): 장치 대기 제외</summary>

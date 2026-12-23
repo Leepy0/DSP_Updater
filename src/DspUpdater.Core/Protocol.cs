@@ -11,6 +11,7 @@ public static class Cmd
     public const byte Crc = 0x12;
     public const byte Reset = 0x13;
     public const byte EeRead = 0x14;
+    public const byte EeWrite = 0x15;
 }
 
 public static class Status

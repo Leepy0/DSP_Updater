@@ -50,5 +50,12 @@ while IFS='|' read -r name _cmd _seq _payload req resp; do
   n=$((n + 1))
 done < "$here/vectors.txt"
 python3 "$here/pipeline.py" "$work/harness_ring" || fail=1
+# 커널 EEPROM 읽기 · 쓰기: kernel.c의 ee_delay ~ ee_write를 가상 93C66에 연결
+{ echo 'static Uint32 g_khz;'; grep '^#define EE_OP' "$root/firmware/kernel/kernel.c"
+  sed -n '/^static void ee_delay/,/^ \* 쓰는 동안 다음 블록 받기/p' "$root/firmware/kernel/kernel.c" | sed '$d' | sed '$d' |
+    sed -E -e 's/GpioDataRegs\.GP[AB]SET\.bit\.GPIO([0-9]+) = 1/pin(\1, 1)/g' -e 's/GpioDataRegs\.GP[AB]CLEAR\.bit\.GPIO([0-9]+) = 1/pin(\1, 0)/g' \
+        -e 's/GpioDataRegs\.GPBDAT\.bit\.GPIO33/dout/' -e '/^static void ee_init/,/^}/d'; } > "$work/ee_part.h"
+cp "$here/eeprom.c" "$work/"
+"${CC[@]}" -o "$work/eeprom" "$work/eeprom.c" && "$work/eeprom" || fail=1
 echo "벡터 $n개 · CRC 3개 확인"
 exit $fail
