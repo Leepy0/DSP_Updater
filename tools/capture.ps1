@@ -202,9 +202,15 @@ function WaitName([string]$name, [int]$sec) {
   }
   Write-Host "timeout: $name"; return $false
 }
-function SetParam([string]$name, [string]$value) { ClickEl (Find "$name 새 값" $AE::RootElement); Key "^a"; Key $value }
+function FocusParam([string]$name) {
+  # 화면 밖 줄도 스크롤되게 클릭 대신 포커스
+  $e = Find "$name 새 값" $AE::RootElement
+  if ($e) { $e.SetFocus(); Start-Sleep -Milliseconds 400 }
+}
+function SetParam([string]$name, [string]$value) { FocusParam $name; Key "^a"; Key $value }
 StartDemo '0'
 Key "^e"; WaitName "DRS 새 값" 60 | Out-Null; Start-Sleep 1; Shot "32-parameters"
+FocusParam "TAG"; Shot "40-parameters-oth"; FocusParam "Y"; Shot "41-parameters-lamp"
 SetParam "DRS" "99"; Shot "33-parameters-out-of-range"
 SetParam "DRS" "35"; SetParam "WS" "20.5"; Shot "34-parameters-edited"
 ClickEl (Find "장치에 저장 (2개)" $AE::RootElement); Start-Sleep 1; Shot "35-parameters-confirm"
