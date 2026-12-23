@@ -69,7 +69,7 @@
                               ToolTip="보드와 USB 변환기가 지원해야 함, 안 되면 460,800이나 115,200 bps로 진행" />
                     <Separator />
                     <MenuItem x:Name="AutoNextMenu" Header="연속 작업(_N)" IsCheckable="True" Click="OnAutoNextMenu" />
-                    <MenuItem x:Name="ParamAfterMenu" Header="업데이트 후 파라미터 수정(_P)" IsCheckable="True" Click="OnParamAfterMenu" />
+                    <MenuItem x:Name="ParamAfterMenu" Header="업데이트 후 파라미터 적용(_P)" IsCheckable="True" Click="OnParamAfterMenu" />
                     <MenuItem Header="화면 테마(_T)">
                         <MenuItem x:Name="ThemeSystem" Header="시스템 설정 따름(_S)" IsCheckable="True" Click="OnThemeMenu" Tag="System" />
                         <MenuItem x:Name="ThemeLight" Header="밝게(_L)" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />
@@ -81,6 +81,8 @@
                 <MenuItem Header="도구(_T)">
                     <MenuItem x:Name="ParametersMenu" Header="파라미터 읽기, 수정(_E)…" InputGestureText="Ctrl+E" Click="OnParameters"
                               ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정" />
+                    <MenuItem x:Name="PresetMenu" Header="업데이트 후 적용할 값 정하기(_P)…" Click="OnEditPreset"
+                              ToolTip="업데이트가 끝날 때마다 모든 장치에 똑같이 넣을 파라미터 값" />
                     <Separator />
                     <MenuItem Header="결과 표(_T)" InputGestureText="Ctrl+T" Click="OnShowTable" />
                     <MenuItem Header="상세 로그(_L)" InputGestureText="Ctrl+L" Command="{x:Static ApplicationCommands.Find}" />
@@ -423,9 +425,13 @@
                                 <TextBlock Text="연속 작업" TextWrapping="Wrap" />
                             </CheckBox>
                             <CheckBox x:Name="ParamAfterCheck" MinHeight="32" Click="OnParamAfterCheck"
-                                      ToolTip="업데이트가 끝나면 전원을 끄지 않고 같은 연결로 파라미터 창 열기">
-                                <TextBlock Text="업데이트 후 파라미터 수정" TextWrapping="Wrap" />
+                                      ToolTip="업데이트가 끝날 때마다 미리 정한 값을 장치에 저장, 나머지 값은 그대로">
+                                <TextBlock Text="업데이트 후 파라미터 적용" TextWrapping="Wrap" />
                             </CheckBox>
+                            <Button x:Name="PresetLink" Style="{StaticResource LinkButton}" Click="OnEditPreset" HorizontalAlignment="Left" Margin="20,0,0,0"
+                                    AutomationProperties.Name="적용할 값 정하기">
+                                <TextBlock x:Name="PresetLinkText" TextTrimming="CharacterEllipsis" />
+                            </Button>
                         </StackPanel>
                         <Button x:Name="StartButton" Grid.Column="1" MinWidth="240" MaxWidth="320" Width="320" Height="56" FontSize="18" FontWeight="SemiBold"
                                 Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작" />

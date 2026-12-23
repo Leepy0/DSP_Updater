@@ -85,7 +85,7 @@ public partial class MainWindow : Window
     private double _oscMHz;
     private bool _eraseAll;
     private bool _autoNext;
-    private bool _paramAfter;       // 업데이트가 성공하면 같은 연결로 파라미터 창 열기
+    private bool _paramAfter;       // 업데이트가 성공하면 같은 연결로 미리 정한 파라미터 값 넣기
 
     public MainWindow()
     {
@@ -114,7 +114,8 @@ public partial class MainWindow : Window
         if (!double.IsFinite(_oscMHz) || _oscMHz < 5 || _oscMHz > 35) _oscMHz = 20;
         _eraseAll = _settings.GetBool("EraseAll", true);
         _autoNext = _settings.GetBool("AutoNext", false);
-        _paramAfter = _settings.GetBool("ParamAfter", false);
+        _preset = ParamPreset.Parse(_settings.Get("ParamPreset", ""));
+        _paramAfter = _settings.GetBool("ParamAfter", false) && _preset.Values.Count > 0;
         FileDetails.IsExpanded = _settings.GetBool("FileDetails", false);
         ApplyTheme(_settings.Get("Theme", "System"));
         SyncMenus();
@@ -537,7 +538,9 @@ public partial class MainWindow : Window
         AutoNextCheck.IsChecked = _autoNext;
         ParamAfterMenu.IsChecked = _paramAfter;
         ParamAfterCheck.IsChecked = _paramAfter;
-        ParametersMenu.IsEnabled = !_running;
+        ParametersMenu.IsEnabled = PresetMenu.IsEnabled = PresetLink.IsEnabled = !_running;
+        PresetLinkText.Text = _preset.Values.Count > 0 ? PresetSummary(3) : "적용할 값 정하기…";
+        PresetLink.ToolTip = _preset.Values.Count > 0 ? $"{string.Join("\n", _preset.Texts)}\n\n눌러서 바꾸기" : null;
         string theme = _settings.Get("Theme", "System");
         ThemeSystem.IsChecked = theme == "System";
         ThemeLight.IsChecked = theme == "Light";
@@ -733,7 +736,8 @@ public partial class MainWindow : Window
     {
         if (_running) return;
         if (!EnsureImageCurrent() || _image == null || !_imageOk) return;
-        UpdateOptions opt = Options();
+        // 자동으로 이어진 연속 작업은 다음 장치를 기다림: 아직 꽂혀 있는 직전 장치의 커널에 붙지 않게
+        UpdateOptions opt = Options() with { ReuseKernel = !auto };
         if (SelectedPort is not string port)
         {
             ShowNotice("COM 포트 없음", "USB-시리얼 변환기 꽂기", "");
@@ -743,6 +747,7 @@ public partial class MainWindow : Window
         if (PrepareLoaders(_image, opt) is not LoaderSet loaders) return;
 
         FirmwareImage image = _image;
+        ParamPreset? preset = _paramAfter ? _preset : null;
         _autoRun = auto;
         if (!auto) _chainCount = 0;
         _waitSeconds = opt.WaitDeviceSeconds;
@@ -766,7 +771,7 @@ public partial class MainWindow : Window
         CancellationToken ct = _cts.Token;
         bool opened = false;
         bool chainNext = false;
-        ISerialLink? link = null;       // 파라미터 창이 이어서 쓰므로 끝날 때 닫음
+        ISerialLink? link = null;       // 파라미터 적용이 이어서 쓰므로 끝날 때 닫음
         var sw = Stopwatch.StartNew();
         double WorkSeconds() => (sw.Elapsed - (_session?.ExcludedWait ?? TimeSpan.Zero)).TotalSeconds;
         try
@@ -782,34 +787,45 @@ public partial class MainWindow : Window
                 session.ConfirmTarget = agv => Dispatcher.Invoke(() => ConfirmTarget(agv, image));
                 return session.Run(ct);
             });
-            _settings.Set("LastResult", $"ok|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
+            bool paramOk = true;
+            AgvIdentity? device = r.Agv;
+            string paramNote = "";
+            if (preset != null)
+            {
+                foreach (StepItem s in _steps) s.Complete();
+                SetState(IcoSync, "업데이트 완료, 파라미터 적용 중", "전원 끄지 말 것, 케이블 빼지 말 것", null);
+                (paramOk, AgvIdentity? edited, paramNote) = await ApplyPreset(_session!.Parameters(), preset);
+                device = edited ?? device;
+            }
+            _settings.Set("LastResult", $"{(paramOk ? "ok" : "fail")}|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
             string sectors = r.ErasedSectors is { Count: > 0 } es ? $"erased {string.Join("", es)}" : "unchanged";
-            AddResult(AppLog.History(port, image.Path, image.Crc32, "ok", r.Elapsed.TotalSeconds, r.Baud,
-                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors, r.Agv, fileTime));
+            AddResult(AppLog.History(port, image.Path, image.Crc32, paramOk ? "ok" : "fail", r.Elapsed.TotalSeconds, r.Baud,
+                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramNote.Length > 0 ? $"; {(paramOk ? "" : "params failed: ")}{paramNote}" : ""), device, fileTime));
             string fell = r.BaudFellBack
                 ? $"\n{r.RequestedBaud:N0} bps가 안 되어 {r.Baud:N0} bps로 진행"
                 : "";
-            string agv = AgvSummary(r.Agv);
-            if (_paramAfter && !_closeAfterRun)
-            {
-                foreach (StepItem s in _steps) s.Complete();
-                SetState(IcoSync, "업데이트 완료, 파라미터 수정 중", "파라미터 창을 닫을 때까지 전원 끄지 말 것, 케이블 빼지 말 것", null);
-                Notify(ok: true);
-                var (read, edited, note) = await EditParameters(_session!.Parameters());
-                if (edited != null) agv = AgvSummary(edited);
-                fell += $"\n{note}";
-                if (!read) Notify(ok: false);
-            }
-            // 큰 제목에는 지금 할 일을, 소요 시간은 지표 칸에. CRC · 보율 · 재전송은 상세 로그에
-            ShowResult(true, r.Unchanged ? "이미 같은 펌웨어, 케이블 빼고 전원 다시 켜기" : "완료, 케이블 빼고 전원 다시 켜기",
-                $"{agv}{fell}");
+            string agv = AgvSummary(device);
             M1Label.Text = "소요 시간";
-            M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
-            _lastOk = true;
-            _chainCount = auto ? _chainCount + 1 : 1;
-            _prevDone = agv;
-            if (!_paramAfter) Notify(ok: true);
-            chainNext = _autoNext;
+            if (!paramOk)
+            {
+                // 값이 다른 장치가 섞이지 않게 연속 작업도 여기서 멈춤. 다시 시도하면 같은 펌웨어는 건너뛰고 파라미터만 다시 적용
+                ShowResult(false, "업데이트 완료, 파라미터 적용 실패",
+                    $"{agv}\n{paramNote}\n케이블과 전원 그대로 두고 다시 시도(F5), 또는 파라미터 읽기(Ctrl+E)로 확인");
+                M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
+                Notify(ok: false);
+            }
+            else
+            {
+                // 큰 제목에는 지금 할 일을, 소요 시간은 지표 칸에. CRC · 보율 · 재전송은 상세 로그에
+                ShowResult(true, r.Unchanged ? "이미 같은 펌웨어, 케이블 빼고 전원 다시 켜기" : "완료, 케이블 빼고 전원 다시 켜기",
+                    $"{agv}{fell}{(paramNote.Length > 0 ? "\n" + paramNote : "")}");
+                M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
+                _lastOk = true;
+                _chainCount = auto ? _chainCount + 1 : 1;
+                _prevDone = agv;
+                Notify(ok: true);
+                chainNext = _autoNext;
+            }
         }
         catch (OperationCanceledException)
         {

@@ -244,4 +244,202 @@ public class ParameterTests
         Assert.False(ps.CanWrite);
         Assert.Equal(Words(), ps.Read());
     }
+
+    // ───────────── 돌고 있는 커널에 이어서 연결 ─────────────
+
+    private static int VirtualMs(SimulatedDevice dev, Action a)
+    {
+        double t = dev.NowMs;
+        a();
+        return (int)(dev.NowMs - t);
+    }
+
+    [Theory]
+    [InlineData(115200, 115200)]
+    [InlineData(460800, 460800)]
+    [InlineData(230400, 460800)]
+    [InlineData(625000, 625000)]
+    [InlineData(625000, 460800)]
+    [InlineData(625000, 115200)]
+    [InlineData(115200, 625000)]
+    [InlineData(460800, 625000)]
+    [InlineData(460800, 115200)]
+    public void SecondConnect_WithoutPowerCycle_JoinsKernel(int first, int second)
+    {
+        var (dev, _) = Device();
+        UpdateSession Open(int baud)
+        {
+            var s = new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = baud, WaitDeviceSeconds = 2 });
+            s.Connect(CancellationToken.None);
+            return s;
+        }
+        ParameterSession a = Open(first).Parameters();
+        ushort[] w = a.Read();
+        a.Write(w, ParamTable.Plan(w, new Dictionary<int, short> { [1] = 35 }).Words);
+
+        int ms = VirtualMs(dev, () => Assert.Equal(second, Open(second).CurrentBaud));
+        Assert.True(ms < 1500, $"{ms} ms");     // 1단 로더를 다시 보내면 1초를 훨씬 넘음
+        ParameterSession b = Open(second).Parameters();
+        Assert.True(b.CanWrite);
+        ushort[] w2 = b.Read();
+        Assert.Equal(35, w2[1]);
+        b.Write(w2, ParamTable.Plan(w2, new Dictionary<int, short> { [1] = 40 }).Words);
+        Assert.Equal(40, dev.Eeprom![1]);
+    }
+
+    /// <summary>
+    /// 커널은 최근 응답을 seq로 보관함. 새 연결의 seq가 앞 연결의 EEWRITE와 겹쳐도 새 명령이 실제로 실행되어야 함
+    /// </summary>
+    [Fact]
+    public void Join_NeverReplaysOldResponses()
+    {
+        for (int used = 0; used < 40; used++)
+        {
+            var (dev, _) = Device();
+            Connect(dev);
+            var old = new DeviceClient(dev);
+            for (int i = 0; i < used; i++) old.EeWrite(1, [(ushort)(30 + i % 2)]);
+            UpdateSession s = Connect(dev);
+            ParameterSession ps = s.Parameters();
+            for (short v = 41; v < 50; v++)
+            {
+                ushort[] w = ps.Read();
+                ps.Write(w, ParamTable.Plan(w, new Dictionary<int, short> { [1] = v }).Words);
+                Assert.Equal(v, (short)dev.Eeprom![1]);
+            }
+        }
+    }
+
+    [Fact]
+    public void UpdateAfterParameters_JoinsKernel()
+    {
+        var (dev, _) = Device();
+        Connect(dev);
+        FirmwareImage img = Sim.Make(new UpdateOptions()).Image;
+        var s = new UpdateSession(dev, TestImages.Loaders(), img, new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 2 });
+        s.Run(CancellationToken.None);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    /// <summary>도는 커널에 625,000으로 붙으려다 안 되면 460,800 (이미 460,800이면 유지). 커널 RAM은 그대로</summary>
+    [Theory]
+    [InlineData(115200, 500_000, int.MaxValue)]
+    [InlineData(460800, 500_000, int.MaxValue)]
+    [InlineData(115200, int.MaxValue, 500_000)]
+    [InlineData(460800, int.MaxValue, 500_000)]
+    public void Join625000_Unsupported_Uses460800(int first, int portMax, int longFrames)
+    {
+        var (dev, _) = Device();
+        new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = first, WaitDeviceSeconds = 2 }).Connect(CancellationToken.None);
+        (dev.PortMaxBaud, dev.MaxBaudLongFrames) = (portMax, longFrames);
+        FirmwareImage img = Sim.Make(new UpdateOptions()).Image;
+        var s = new UpdateSession(dev, TestImages.Loaders(), img, new UpdateOptions { TargetBaud = 625000, WaitDeviceSeconds = 2 });
+        Assert.Equal(460800, s.Run(CancellationToken.None).Baud);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    /// <summary>115,200 bps가 상한인 COM 포트: 커널을 찾다가 멈추지 않고, 그 속도로 연결</summary>
+    [Fact]
+    public void SlowPort_ConnectsAndJoins()
+    {
+        var (dev, _) = Device();
+        dev.PortMaxBaud = 115200;
+        Assert.Equal(115200, Connect(dev).CurrentBaud);
+        Assert.Equal(115200, Connect(dev).CurrentBaud);
+        dev.NoResponse = true;
+        var s = new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 1 });
+        Assert.True(Assert.Throws<LinkException>(() => s.Connect(CancellationToken.None)).NoResponse);
+    }
+
+    /// <summary>전원을 그대로 둔 같은 장치에 펌웨어 업데이트를 연달아: 같은 파일이면 생략, 장치 내용이 다르면 다시 씀</summary>
+    [Fact]
+    public void UpdateTwice_WithoutPowerCycle()
+    {
+        var opt = new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 2 };
+        var (dev, first, img) = Sim.Make(opt);
+        Assert.False(first.Run(CancellationToken.None).Unchanged);
+        Assert.True(new UpdateSession(dev, TestImages.Loaders(), img, opt).Run(CancellationToken.None).Unchanged);
+        for (int i = 0; i < 100; i++) dev.Flash[i] ^= 0x5555;       // 다른 펌웨어가 든 것처럼
+        Assert.False(new UpdateSession(dev, TestImages.Loaders(), img, opt).Run(CancellationToken.None).Unchanged);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void ContinuousWork_DoesNotJoinFinishedDevice()
+    {
+        var (dev, _) = Device();
+        Connect(dev);
+        var s = new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 1, ReuseKernel = false });
+        Assert.True(Assert.Throws<LinkException>(() => s.Connect(CancellationToken.None)).NoResponse);
+    }
+
+    [Fact]
+    public void OldRunningKernel_IsResetAndReloaded()
+    {
+        var (dev, _) = Device();
+        dev.KernelMinor = 2;
+        Connect(dev);
+        dev.KernelMinor = 2;
+        var log = new List<string>();
+        var s = new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 2 }, null, (_, m) => log.Add(m));
+        s.Connect(CancellationToken.None);
+        Assert.Contains(log, m => m.Contains("장치 리셋"));
+        Assert.Contains(log, m => m.Contains("ROM 부트로더 응답"));
+    }
+
+    // ───────────── 업데이트 후 적용할 값 ─────────────
+
+    private static ParamPreset Preset(params (int Addr, short Value)[] v) => new(false, v.ToDictionary(x => x.Addr, x => x.Value));
+
+    [Fact]
+    public void Preset_RoundTrips_AndDropsBadText()
+    {
+        ParamPreset p = Preset((1, 35), (43, -5), (22, 205));
+        ParamPreset back = ParamPreset.Parse(p.ToText());
+        Assert.Equal(p.ToText(), back.ToText());
+        Assert.Equal(["DRS 35", "WS 20.5", "C- -0.05"], back.Texts);
+        foreach (string bad in new[] { "", "x", "legacy;1", "legacy;1=99", "legacy;1=35;1=36", "legacy;25=3", "legacy;1=35;200=1" })
+            Assert.Empty(ParamPreset.Parse(bad).Values);
+        Assert.DoesNotContain(ParamPreset.Table(false), d => d.Addr == 25);
+    }
+
+    [Fact]
+    public void Preset_ChangesOnlyChosenValues()
+    {
+        ushort[] w = Words();
+        var (plan, problem) = Preset((1, 35), (2, 25)).Check(w);
+        Assert.Null(problem);
+        Assert.Equal([1], plan!.Changed.Select(d => d.Addr));
+        for (int a = 2; a < w.Length; a++) Assert.Equal(w[a], plan.Words[a]);
+    }
+
+    [Fact]
+    public void Preset_WritesNothing_WhenDeviceDoesNotFit()
+    {
+        Assert.NotNull(Preset((28, 7)).Check(Words(newApp: true)).Problem);      // 새 앱에서는 최저 속도
+        Assert.NotNull(Preset((3, 40)).Check(Words(newApp: true)).Problem);      // 새 앱 한계 25
+        Assert.NotNull(Preset((1, 35)).Check(Enumerable.Repeat((ushort)0xFFFF, 128).ToArray()).Problem);
+        ushort[] w = Words();
+        w[12] = 2;
+        Assert.Contains("ACC", Preset((1, 35)).Check(w).Problem);
+    }
+
+    [Fact]
+    public void Preset_AfterUpdate_SameValuesOnEveryDevice()
+    {
+        ParamPreset p = Preset((1, 35), (11, 40));
+        foreach (ushort id in new ushort[] { 3, 7 })
+        {
+            var (dev, s, _) = Sim.Make(new UpdateOptions { TargetBaud = 460800 });
+            ushort[] w = Words();
+            w[25] = id;
+            w[0] = ParamTable.Checksum(w);
+            w.CopyTo(dev.Eeprom!, 0);
+            s.Run(CancellationToken.None);
+            ParameterSession ps = s.Parameters();
+            ushort[] now = ps.Read();
+            ps.Write(now, p.Check(now).Plan!.Words);
+            Assert.Equal((35, 40, id), (dev.Eeprom![1], dev.Eeprom[11], dev.Eeprom[25]));
+        }
+    }
 }

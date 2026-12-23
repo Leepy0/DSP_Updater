@@ -326,7 +326,7 @@ public class Baud625Tests
     public void UsesFastestWorkingBaud(int board, int toPc, int pcPort, int longFrames, int expected)
     {
         var (dev, s, img) = Sim.Make(new UpdateOptions { TargetBaud = 625000 });
-        (dev.MaxBaud, dev.MaxBaudDeviceToPc, dev.MaxPcPortBaud, dev.MaxBaudLongFrames) = (board, toPc, pcPort, longFrames);
+        (dev.MaxBaud, dev.MaxBaudDeviceToPc, dev.PortMaxBaud, dev.MaxBaudLongFrames) = (board, toPc, pcPort, longFrames);
         UpdateResult r = s.Run(CancellationToken.None);
         Assert.Equal(expected, r.Baud);
         Assert.Equal(expected < 625000, r.BaudFellBack);
@@ -337,7 +337,7 @@ public class Baud625Tests
     public void Default460800_OnBuiltInComPort_Uses115200()
     {
         var (dev, s, img) = Sim.Make(new UpdateOptions { TargetBaud = 460800 });
-        dev.MaxPcPortBaud = 115200;
+        dev.PortMaxBaud = 115200;
         Assert.Equal(115200, s.Run(CancellationToken.None).Baud);
         Sim.AssertFlashMatches(dev, img);
     }

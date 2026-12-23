@@ -20,6 +20,7 @@ public sealed class SimulatedDevice : ISerialLink
     private readonly Dictionary<uint, ushort> _ram = new();
     private Mode _mode = Mode.Rom;
     private double _devBaud;
+    private readonly int _romBaud;
     private double _prevBaud;
     private bool _baudProbation;
     private double _probationStartMs;
@@ -36,7 +37,7 @@ public sealed class SimulatedDevice : ISerialLink
         _stage1Entry = stage1Entry;
         _kernelEntry = kernelEntry;
         _oscMHz = oscMHz;
-        _devBaud = romBaud;
+        _devBaud = _romBaud = romBaud;
         var rnd = new Random(1);
         for (int i = 0; i < Flash.Length; i++) Flash[i] = (ushort)rnd.Next(0, 0x10000);   // 이전 펌웨어
     }
@@ -112,15 +113,18 @@ public sealed class SimulatedDevice : ISerialLink
 
     public int BaudRate => _pcBaud;
 
-    /// <summary>PC 포트 상한: 넘으면 SerialPort처럼 ArgumentOutOfRangeException</summary>
-    public int MaxPcPortBaud { get; set; } = int.MaxValue;
-
     /// <summary>이 보율을 넘으면 긴 프레임(64바이트 초과)만 깨짐 (PING은 되는 불안정한 링크)</summary>
     public int MaxBaudLongFrames { get; set; } = int.MaxValue;
 
+    /// <summary>전원이 꺼진 장치 흉내</summary>
+    public bool NoResponse { get; set; }
+
+    /// <summary>PC 포트가 받아들이는 최고 보율 (메인보드 COM 흉내). 넘으면 SerialPort처럼 예외</summary>
+    public int PortMaxBaud { get; set; } = int.MaxValue;
+
     public void SetBaud(int baud)
     {
-        if (baud > MaxPcPortBaud) throw new ArgumentOutOfRangeException(nameof(baud));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(baud, PortMaxBaud);
         _pcBaud = baud;
     }
 
@@ -184,7 +188,7 @@ public sealed class SimulatedDevice : ISerialLink
         NowMs += data.Length * 10000.0 / Math.Max(1, _pcBaud);
         Tick();
         if (data.Length > 64 && _pcBaud > MaxBaudLongFrames) return;
-        if (!Match(_pcBaud, _devBaud)) return;    // 장치가 못 알아들음 (잡음으로 버려짐)
+        if (NoResponse || !Match(_pcBaud, _devBaud)) return;    // 장치가 못 알아들음 (잡음으로 버려짐)
         if (_mode == Mode.RomStream && RomMaxBurst > 0 && data.Length > RomMaxBurst) data = data[..RomMaxBurst];
         foreach (byte b in data) Receive(b);
     }
@@ -422,7 +426,7 @@ public sealed class SimulatedDevice : ISerialLink
             }
             case Cmd.Reset when kernel:
                 r.Add(Status.Ok);
-                after = () => { _mode = Mode.Rom; _romStream.Clear(); _kept.Clear(); };
+                after = () => { _mode = Mode.Rom; _devBaud = _romBaud; _romStream.Clear(); _kept.Clear(); };
                 break;
             default:
                 r.Add(Status.BadCommand);
