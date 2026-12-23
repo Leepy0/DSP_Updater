@@ -316,6 +316,19 @@ public class ParameterTests
         Sim.AssertFlashMatches(dev, img);
     }
 
+    /// <summary>전원을 그대로 둔 같은 장치에 펌웨어 업데이트를 연달아: 같은 파일이면 생략, 장치 내용이 다르면 다시 씀</summary>
+    [Fact]
+    public void UpdateTwice_WithoutPowerCycle()
+    {
+        var opt = new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 2 };
+        var (dev, first, img) = Sim.Make(opt);
+        Assert.False(first.Run(CancellationToken.None).Unchanged);
+        Assert.True(new UpdateSession(dev, TestImages.Loaders(), img, opt).Run(CancellationToken.None).Unchanged);
+        for (int i = 0; i < 100; i++) dev.Flash[i] ^= 0x5555;       // 다른 펌웨어가 든 것처럼
+        Assert.False(new UpdateSession(dev, TestImages.Loaders(), img, opt).Run(CancellationToken.None).Unchanged);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
     [Fact]
     public void ContinuousWork_DoesNotJoinFinishedDevice()
     {
