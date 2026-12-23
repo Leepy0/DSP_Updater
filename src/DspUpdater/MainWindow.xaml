@@ -65,6 +65,8 @@
                               ToolTip="보드의 RS232 트랜시버가 지원해야 함, 안 되면 115,200 bps로 진행" />
                     <MenuItem x:Name="Baud460" Header="_460,800 bps" IsCheckable="True" Click="OnBaudMenu" Tag="460800"
                               ToolTip="보드의 RS232 트랜시버가 지원해야 함, 안 되면 115,200 bps로 진행" />
+                    <MenuItem x:Name="Baud625" Header="_625,000 bps" IsCheckable="True" Click="OnBaudMenu" Tag="625000"
+                              ToolTip="보드와 USB 변환기가 지원해야 함, 안 되면 460,800이나 115,200 bps로 진행" />
                     <Separator />
                     <MenuItem x:Name="AutoNextMenu" Header="연속 작업(_N)" IsCheckable="True" Click="OnAutoNextMenu" />
                     <MenuItem x:Name="ParamAfterMenu" Header="업데이트 후 파라미터 수정(_P)" IsCheckable="True" Click="OnParamAfterMenu" />

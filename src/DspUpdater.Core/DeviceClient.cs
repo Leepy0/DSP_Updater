@@ -51,9 +51,9 @@ public sealed class DeviceClient(ISerialLink link)
     /// <summary>마지막 PING 응답의 추가 워드 (커널: Flash API 버전 0x0302). 옛 로더는 null</summary>
     public ushort? LastPingExtra { get; private set; }
 
-    public void WriteRam(uint addr, ReadOnlySpan<ushort> words, CancellationToken ct)
+    public void WriteRam(uint addr, ReadOnlySpan<ushort> words, CancellationToken ct, int timeoutMs = 1000, int retries = 3)
     {
-        Transact(Cmd.Write, AddrWords(addr, words), 1000, 3, ct);
+        Transact(Cmd.Write, AddrWords(addr, words), timeoutMs, retries, ct);
     }
 
     public void Go(uint addr, CancellationToken ct)

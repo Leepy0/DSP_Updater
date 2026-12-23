@@ -77,7 +77,7 @@ public partial class MainWindow : Window
     private (string Title, string What) _holdInfo;
 
     // 메뉴에서 바꾸는 설정
-    /// <summary>통신 속도 기본값. 트랜시버가 지원하지 않으면 UpdateSession이 115,200으로 내려감</summary>
+    /// <summary>통신 속도 기본값. 보드나 변환기가 지원하지 않으면 UpdateSession이 낮춤</summary>
     private const int DefaultBaud = 460800;
     private int _baud;
     private int _romBaud;
@@ -107,7 +107,7 @@ public partial class MainWindow : Window
         // 설정 파일을 손으로 고쳤거나 손상돼도 고급 설정 창과 같은 범위로 (틀린 값이면 기본값)
         // "Baud"는 설정 메뉴에서 고를 때만 저장됨: 고른 적 없는 PC(업데이트해 온 PC 포함)는 새 기본값을 씀
         _baud = _settings.GetInt("Baud", DefaultBaud);
-        if (_baud is not (115200 or 230400 or 460800)) _baud = DefaultBaud;
+        if (_baud is not (115200 or 230400 or 460800 or 625000)) _baud = DefaultBaud;
         _romBaud = _settings.GetInt("RomBaud", 19200);
         if (!RomBaudChoices.Contains(_romBaud)) _romBaud = 19200;
         _oscMHz = _settings.GetDouble("OscMHz", 20);
@@ -531,7 +531,8 @@ public partial class MainWindow : Window
         Baud115.IsChecked = _baud == 115200;
         Baud230.IsChecked = _baud == 230400;
         Baud460.IsChecked = _baud == 460800;
-        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
+        Baud625.IsChecked = _baud == 625000;
+        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = Baud625.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
         AutoNextMenu.IsChecked = _autoNext;
         AutoNextCheck.IsChecked = _autoNext;
         ParamAfterMenu.IsChecked = _paramAfter;

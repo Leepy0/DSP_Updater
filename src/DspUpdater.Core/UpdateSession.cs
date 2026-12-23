@@ -344,22 +344,60 @@ public sealed class UpdateSession
 
         if (_opt.TargetBaud > _opt.SafeBaud)
         {
-            var (brr, _, err) = F2808.Brr(lspclkHz, _opt.TargetBaud);
             var (safeBrr, _, _) = F2808.Brr(lspclkHz, _opt.SafeBaud);
-            if (Math.Abs(err) > 2.5)
+            // 460,800보다 빠른 속도가 안 되면 460,800을 한 번 더 시도 (바로 115,200으로 내려가면 약 9초 느려짐)
+            int[] tries = _opt.TargetBaud > MidBaud ? [_opt.TargetBaud, MidBaud] : [_opt.TargetBaud];
+            foreach (int baud in tries)
             {
-                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 오차 {err:0.0}%, {_opt.SafeBaud} bps 사용");
+                var (brr, _, err) = F2808.Brr(lspclkHz, baud);
+                if (Math.Abs(err) > 2.5)
+                    Log(LogLevel.Warn, $"{baud} bps 오차 {err:0.0}%, 사용 안 함");
+                else if (!PcSupports(baud))
+                    Log(LogLevel.Warn, $"COM 포트가 {baud} bps를 지원하지 않음");
+                else if (TryBaud(baud, brr, _opt.SafeBaud, safeBrr, ct))
+                    break;
             }
-            else if (!TryBaud(_opt.TargetBaud, brr, _opt.SafeBaud, safeBrr, ct))
-            {
-                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 통신 실패, {_opt.SafeBaud} bps로 진행");
-            }
+            if (_link.BaudRate < _opt.TargetBaud)
+                Log(LogLevel.Warn, $"{_opt.TargetBaud} bps 사용 불가, {_link.BaudRate} bps로 진행");
         }
         Log(LogLevel.Info, $"통신 속도 {_link.BaudRate} bps");
     }
 
+    private const int MidBaud = 460800;
+
+    /// <summary>PC 포트가 이 속도로 열리는지. 장치를 전환하기 전에 확인 (내장 COM 포트는 115,200이 상한인 경우가 많음)</summary>
+    private bool PcSupports(int baud)
+    {
+        int now = _link.BaudRate;
+        try
+        {
+            _link.SetBaud(baud);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+            return false;
+        }
+        finally
+        {
+            _link.SetBaud(now);     // 변환기가 빠진 경우라면 여기서 IOException이 그대로 나감
+        }
+    }
+
     /// <summary>
-    /// BAUD 명령 → PC도 전환 → PING. 실패하면 안전 보율로 되돌림.
+    /// 새 보율로 가장 긴 블록 2개를 보내 봄 (커널이 들어갈 RAM이라 곧 덮어씀).
+    /// PING처럼 짧은 프레임만 되고 긴 블록은 깨지는 링크를 플래시를 지우기 전에 걸러 냄
+    /// </summary>
+    private void TestLongFrames(CancellationToken ct)
+    {
+        var words = new ushort[Frame.MaxDataWords];
+        for (int i = 0; i < words.Length; i++)
+            words[i] = (i & 3) switch { 0 => 0x5555, 1 => 0xFF00, 2 => 0x0000, _ => (ushort)(i * 40503) };
+        for (int i = 0; i < 2; i++) _dev.WriteRam(F2808.KernelConfigAddr, words, ct, timeoutMs: 200, retries: 1);
+    }
+
+    /// <summary>
+    /// BAUD 명령 → PC도 전환 → PING, 긴 블록 확인. 실패하면 안전 보율로 되돌림.
     /// 장치는 새 보율에서 정상 프레임을 하나라도 받으면 그 보율에 머물고, 1초 안에 못 받으면 스스로 복귀함.
     /// PC→장치만 되고 장치→PC가 깨지는 링크(트랜시버 상한 · USB-시리얼 수신 오차)에서는 장치가 새 보율에 남으므로
     /// 새 보율로 BAUD(안전 보율)를 한 번 더 보내 되돌린 뒤 안전 보율로 확인
@@ -383,15 +421,16 @@ public sealed class UpdateSession
         try
         {
             _dev.Ping(150, 3, ct);
+            TestLongFrames(ct);
             return true;
         }
         catch (LinkException)
         {
-            Log(LogLevel.Warn, $"{baud} bps 응답 없음, {fallback} bps로 되돌림");
+            Log(LogLevel.Warn, $"{baud} bps 통신 불안정, {fallback} bps로 되돌림");
         }
         try
         {
-            _dev.SetBaud(fallbackBrr, ct, timeoutMs: 150, retries: 1);   // 장치가 새 보율에 머물렀을 때만 닿음, 응답은 못 받아도 됨
+            _dev.SetBaud(fallbackBrr, ct, timeoutMs: 150, retries: 3);   // 장치가 새 보율에 머물렀을 때만 닿음, 응답은 못 받아도 됨
         }
         catch (LinkException)
         {

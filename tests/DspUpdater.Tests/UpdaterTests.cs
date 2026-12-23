@@ -28,6 +28,7 @@ public class ClockTests
     [InlineData(115200, 108)]
     [InlineData(230400, 53)]
     [InlineData(460800, 26)]
+    [InlineData(625000, 19)]
     public void Brr_At100MHz(int baud, int brr)
     {
         var (b, _, err) = F2808.Brr(100e6, baud);
