@@ -220,7 +220,7 @@ SetRes 1366 768
 StartDemo '0'
 Key "^e"; WaitName "DRS 새 값" 60 | Out-Null; Start-Sleep 1; Shot "32-parameters"
 Key "speed{ENTER}"; Shot "40-parameters-search"; Key "^f"; Key "{ESC}"
-FocusParam "ACC"; Key "{UP}"; Key "{UP}"; Key "{PGUP}"; Shot "41-parameters-step"; Key "{ESC}"
+FocusParam "ACC"; Key "{UP}"; Key "{UP}"; FocusParam "LOS"; Key "{PGUP}"; Shot "41-parameters-step"; Key "{ESC}"; FocusParam "ACC"; Key "{ESC}"
 SetParam "DRS" "99"; Shot "33-parameters-out-of-range"
 SetParam "DRS" "35"; SetParam "WS" "20.5"; Shot "34-parameters-edited"
 ClickEl (Find "장치에 저장 (2개)" $AE::RootElement); Start-Sleep 1; Shot "35-parameters-confirm"

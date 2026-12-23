@@ -91,7 +91,9 @@ public partial class ParameterWindow : Window
         string q = Search.Text.Trim();
         var shown = _rows.Where(r => r.Matches(q)).ToList();
         NoMatch.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        int perColumn = (shown.Count + shown.Select(r => r.Group).Distinct().Count() + _columnCount - 1) / _columnCount;
+        // 줄 수 = 값 + 묶음 제목 + 열이 바뀌며 다시 붙는 제목
+        int lines = shown.Count + shown.Select(r => r.Group).Distinct().Count() + _columnCount - 1;
+        int perColumn = (lines + _columnCount - 1) / _columnCount;
         // 찾은 것이 몇 개뿐이면 첫 열에 모아 바로 눈에 들어오게
         perColumn = Math.Max(perColumn, 12);
         var columns = new List<List<ParamSection>> { new() };

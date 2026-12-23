@@ -32,7 +32,7 @@
         </Style>
         <Style x:Key="StepButton" TargetType="RepeatButton">
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="Width" Value="24" />
+            <Setter Property="Width" Value="26" />
             <Setter Property="Height" Value="24" />
             <Setter Property="Delay" Value="400" />
             <Setter Property="Interval" Value="60" />
@@ -57,7 +57,7 @@
 
         <!-- 한 줄: 표시 이름, 설명, (바꿨으면 이전 값), 값, 범위와 단위 -->
         <DataTemplate x:Key="RowTemplate">
-            <Border x:Name="Line" Height="30" CornerRadius="4" Background="Transparent" ToolTip="{Binding Tip}">
+            <Border x:Name="Line" Height="28" CornerRadius="4" Background="Transparent" ToolTipService.InitialShowDelay="900" ToolTip="{Binding Tip}">
                 <Grid Margin="4,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="40" />
@@ -67,9 +67,8 @@
                         <ColumnDefinition Width="112" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding Name}" FontFamily="Cascadia Mono, Consolas" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding Description}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <Border x:Name="Steps" Grid.Column="1" HorizontalAlignment="Right" Visibility="Collapsed" Padding="8,0,6,0"
-                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                    <TextBlock x:Name="Desc" Grid.Column="1" Text="{Binding Description}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Border x:Name="Steps" Grid.Column="1" HorizontalAlignment="Right" Visibility="Collapsed" Padding="0,0,6,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <RepeatButton Style="{StaticResource StepButton}" Content="&#xE738;" Tag="-1" Click="OnStep" AutomationProperties.Name="{Binding DownName}" />
                             <RepeatButton Style="{StaticResource StepButton}" Content="&#xE710;" Tag="1" Click="OnStep" Margin="4,0,0,0" AutomationProperties.Name="{Binding UpName}" />
@@ -77,7 +76,7 @@
                     </Border>
                     <TextBlock x:Name="Before" Grid.Column="2" Text="{Binding CurrentText}" FontSize="12" TextDecorations="Strikethrough" Margin="4,0,6,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
-                    <TextBox x:Name="Input" Grid.Column="3" Height="26" Style="{StaticResource ValueBox}" TextAlignment="Right"
+                    <TextBox x:Name="Input" Grid.Column="3" Height="24" Style="{StaticResource ValueBox}" TextAlignment="Right"
                              Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" InputMethod.IsInputMethodEnabled="False"
                              AutomationProperties.Name="{Binding InputName}"
                              GotKeyboardFocus="OnInputFocus" PreviewMouseLeftButtonDown="OnInputMouseDown" PreviewKeyDown="OnInputKey" />
@@ -88,14 +87,16 @@
             <DataTemplate.Triggers>
                 <Trigger SourceName="Line" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Steps" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Desc" Property="Margin" Value="0,0,64,0" />
                 </Trigger>
                 <Trigger SourceName="Input" Property="IsKeyboardFocused" Value="True">
                     <Setter TargetName="Steps" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Desc" Property="Margin" Value="0,0,64,0" />
                     <Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                     <Setter TargetName="Range" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 </Trigger>
                 <DataTrigger Binding="{Binding State}" Value="Changed">
-                    <Setter TargetName="Line" Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}" />
+                    <Setter TargetName="Line" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
                     <Setter TargetName="Before" Property="Visibility" Value="Visible" />
                     <Setter TargetName="Input" Property="FontWeight" Value="SemiBold" />
                     <Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
