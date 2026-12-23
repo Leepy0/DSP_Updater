@@ -315,7 +315,7 @@ public sealed class UpdateSession
     {
         foreach (int baud in new[] { _opt.TargetBaud, _opt.SafeBaud, 460800, 230400 }.Distinct())
         {
-            _link.SetBaud(baud);
+            if (!PortAccepts(baud)) continue;
             byte role, major, minor;
             try
             {
@@ -346,6 +346,23 @@ public sealed class UpdateSession
         }
         _link.SetBaud(_opt.RomBaud);
         return false;
+    }
+
+    /// <summary>
+    /// PC 포트를 이 보율로 바꿈. 포트나 드라이버가 지원하지 않으면 false
+    /// (메인보드 COM은 115,200 bps가 상한인 것이 있음). 변환기가 빠진 경우는 다음 통신에서 드러남
+    /// </summary>
+    private bool PortAccepts(int baud)
+    {
+        try
+        {
+            _link.SetBaud(baud);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>돌고 있는 커널에 이어서 연결: 앞 연결의 흔적을 지우고 목표 보율로</summary>
@@ -455,6 +472,14 @@ public sealed class UpdateSession
     /// </summary>
     private bool TryBaud(int baud, ushort brr, int fallback, ushort fallbackBrr, CancellationToken ct)
     {
+        // 장치를 바꾸기 전에 PC 포트가 되는지 먼저
+        bool supported = PortAccepts(baud);
+        _link.SetBaud(fallback);
+        if (!supported)
+        {
+            Log(LogLevel.Warn, $"이 COM 포트는 {baud} bps를 지원하지 않음");
+            return false;
+        }
         try
         {
             _dev.SetBaud(brr, ct);

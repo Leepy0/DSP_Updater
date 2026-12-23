@@ -316,6 +316,19 @@ public class ParameterTests
         Sim.AssertFlashMatches(dev, img);
     }
 
+    /// <summary>115,200 bps가 상한인 COM 포트: 커널을 찾다가 멈추지 않고, 그 속도로 연결</summary>
+    [Fact]
+    public void SlowPort_ConnectsAndJoins()
+    {
+        var (dev, _) = Device();
+        dev.PortMaxBaud = 115200;
+        Assert.Equal(115200, Connect(dev).CurrentBaud);
+        Assert.Equal(115200, Connect(dev).CurrentBaud);
+        dev.NoResponse = true;
+        var s = new UpdateSession(dev, TestImages.Loaders(), null, new UpdateOptions { TargetBaud = 460800, WaitDeviceSeconds = 1 });
+        Assert.True(Assert.Throws<LinkException>(() => s.Connect(CancellationToken.None)).NoResponse);
+    }
+
     /// <summary>전원을 그대로 둔 같은 장치에 펌웨어 업데이트를 연달아: 같은 파일이면 생략, 장치 내용이 다르면 다시 씀</summary>
     [Fact]
     public void UpdateTwice_WithoutPowerCycle()
