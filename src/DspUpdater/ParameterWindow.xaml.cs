@@ -376,11 +376,11 @@ public partial class ParameterWindow : Window
         if (_session == null)
         {
             if (NewPreset != null || _rows.All(r => r.State != ParamState.Invalid) && EnteredPreset().ToText() == _preset.ToText()) return;
-            if (!ConfirmDialog.Show(this, "저장 안 한 값 있음", "바꾼 값을 저장하지 않음", "저장 안 하고 닫기", "계속 수정")) e.Cancel = true;
+            if (!ConfirmDialog.Show(this, "저장하지 않은 값 있음", "바꾼 값을 저장하지 않음", "저장하지 않고 닫기", "계속 수정")) e.Cancel = true;
             return;
         }
         if (_broken || Pending == 0) return;
-        if (!ConfirmDialog.Show(this, "저장 안 한 값 있음", $"고친 값 {Pending}개를 장치에 저장하지 않음", "저장 안 하고 닫기", "계속 수정"))
+        if (!ConfirmDialog.Show(this, "저장하지 않은 값 있음", $"고친 값 {Pending}개를 장치에 저장하지 않음", "저장하지 않고 닫기", "계속 수정"))
             e.Cancel = true;
     }
 

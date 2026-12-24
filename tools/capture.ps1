@@ -20,8 +20,10 @@ Shot "01-main"
 ClickEl (Find "파일(F)" $win); Shot "02-menu-file"
 HoverEl (Find "최근 파일(R)" $AE::RootElement); Start-Sleep 1; Shot "03-menu-file-recent"; Key "{ESC}"; Key "{ESC}"
 ClickEl (Find "설정(S)" $win); Shot "04-menu-settings"
+HoverEl (Find "통신 속도(B)" $AE::RootElement); Start-Sleep 1; Shot "04b-menu-baud"
 HoverEl (Find "화면 테마(T)" $AE::RootElement); Start-Sleep 1; Shot "05-menu-theme"; Key "{ESC}"; Key "{ESC}"
-ClickEl (Find "도구(T)" $win); Shot "06-menu-tools"; Key "{ESC}"
+ClickEl (Find "장치(D)" $win); Shot "06-menu-device"; Key "{ESC}"
+ClickEl (Find "기록(R)" $win); Shot "06b-menu-records"; Key "{ESC}"
 ClickEl (Find "도움말(H)" $win); Shot "07-menu-help"; Key "{ESC}"
 
 # 포트 목록
@@ -29,7 +31,7 @@ ClickEl ($win.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.
 Shot "08-port-list"; Key "{ESC}"
 
 # 고급 설정
-ClickEl (Find "설정(S)" $win); ClickEl (Find "고급 설정(A)…" $AE::RootElement); Start-Sleep 1; Shot "09-advanced"; Key "{ESC}"
+ClickEl (Find "설정(S)" $win); Start-Sleep 1; ClickEl (Find "고급 설정(A)…" $AE::RootElement); Start-Sleep 1; Shot "09-advanced"; Key "{ESC}"
 
 # 정보 · 프로그램 업데이트
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "{F1}"; Start-Sleep 1; Shot "10-about"; Key "{ESC}"
@@ -117,7 +119,7 @@ WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "23-restart-history"
-# '장치에 쓰기 전에 확인'을 끈 상태: 처음 쓰는 파일이어도 확인 창 없이 끝나야 함
+# '처음 쓰는 펌웨어면 먼저 확인'을 끈 상태: 처음 쓰는 파일이어도 확인 창 없이 끝나야 함
 Key "{F5}"
 for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done2 after $i s"; break } }
 Start-Sleep 2
@@ -207,6 +209,7 @@ StartDemo '0'
 ClickEl (Find "적용할 값 정하기" $win); WaitName "DRS 새 값" 20 | Out-Null; Start-Sleep 1
 SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"; Shot "38-preset-edit"
 ClickEl (Find "저장 (3개)" $AE::RootElement); Start-Sleep 1; Shot "43-preset-ready"
+$preset = (Get-Content "$set\settings.json" -Raw -Encoding utf8 | ConvertFrom-Json).ParamPreset
 Key "{F5}"; WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-Null; Start-Sleep 1; Shot "39-preset-applied"
 # 연속 작업: 다음 장치를 기다리는 동안과 다음 장치 작업 중에도 직전 장치에서 바뀐 값이 보이는지
 ClickEl (Find "연속 작업" $win); Key "{F5}"
@@ -243,6 +246,16 @@ Copy-Item (Join-Path $fw $names[0]) (Join-Path $fw "agv181_v2.5.out")
 (Get-Item (Join-Path $fw "agv181_v2.5.out")).LastWriteTime = Get-Date
 ClickEl (Find "폴더 새로 고침" $win); Start-Sleep 1; Shot "30-folder-refresh"
 $p.Kill(); Start-Sleep 2
+# 가장 작은 창, 큰 창(어두운 테마)
+function StartSized([int]$w, [int]$h, [string]$theme) {
+  @{ LastFile = (Join-Path $fw $names[1]); FirmwareFolder = $fw; Theme = $theme; UpdateAuto = '0'; Baud = '460800'; ParamAfter = '1'; ParamPreset = $preset; AutoNext = '1'; WinW = "$w"; WinH = "$h"; WinX = '0'; WinY = '0' } |
+    ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+  $script:p = Start-Process $Exe -PassThru
+  WaitApp $script:p
+  [W]::SetForegroundWindow($script:p.MainWindowHandle) | Out-Null
+}
+StartSized 880 480 'Light'; Shot "54-smallest"; $p.Kill(); Start-Sleep 2
+StartSized 1000 720 'Dark'; Shot "55-dark"; $p.Kill(); Start-Sleep 2
 StartWith "C:\fw\none" ""; Shot "31-folder-missing"
 $p.Kill(); Start-Sleep 2
 

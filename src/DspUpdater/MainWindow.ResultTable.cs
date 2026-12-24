@@ -227,7 +227,7 @@ public partial class MainWindow
                 grid.Columns.Add(Col("TYPE", "AgvType", width: 80));
                 grid.Columns.Add(Col("ID", "AgvId", width: 64));
                 grid.Columns.Add(Col("최근 .out 파일", "File", left: true));
-                grid.Columns.Add(Col("현재 파일과", "Match", width: 120));
+                grid.Columns.Add(Col("현재 파일 비교", "Match", width: 128));
                 grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 140));
                 grid.Columns.Add(Col("결과", "Result", width: 64));
                 grid.Columns.Add(Col("최근 소요(초)", "SecondsText", "Seconds", 112));

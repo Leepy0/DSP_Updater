@@ -276,7 +276,7 @@ public sealed class UpdateSession
             if (_opt.WaitDeviceSeconds is int limit && t > limit)
             {
                 if (noise > 0)
-                    throw new LinkException("응답은 있으나 부트 모드 아님",
+                    throw new LinkException("응답은 있으나 업데이트 모드 아님",
                         "업데이트용 케이블인지 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
                 throw new LinkException($"{limit}초 동안 장치 응답 없음",
                     "케이블과 COM 포트 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)") { NoResponse = true };
@@ -327,7 +327,7 @@ public sealed class UpdateSession
                     : $"3초 동안 'A'에 맞는 응답 없음 ({_opt.RomBaud} bps, 받은 바이트 {Convert.ToHexString(received.ToArray())})");
             }
             string hint = noise >= 3 && t - noiseSince >= 3      // 앱이 스스로 업데이트 모드로 가는 시간은 기다려 줌
-                ? "부트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
+                ? "업데이트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
                 : noise == 0 && t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
                     ? "응답 없으면 케이블 꽂은 채 장치 전원 껐다 켜기"
                     : "장치 응답 기다리는 중";
@@ -804,14 +804,14 @@ public sealed class UpdateSession
     /// <summary>검증까지 끝났으므로 취소를 받지 않음 (진입점 2워드, 0.1초)</summary>
     private void WriteEntryPoint()
     {
-        Begin(UpdateStage.Finalize, "진입점 기록 중");
+        Begin(UpdateStage.Finalize, "마무리하는 중");
         ushort[] entry = { _image.WordAt(F2808.EntryPoint)!.Value, _image.WordAt(F2808.EntryPoint + 1)!.Value };
         _dev.Program(F2808.EntryPoint, entry, 2000, CancellationToken.None);
         uint crc = _dev.Crc32(F2808.EntryPoint, 2, 2000, CancellationToken.None);
         if (crc != Crc.Crc32Words(entry))
             throw new LinkException("진입점이 파일과 다름 (CRC 불일치)",
                 "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)", $"진입점 CRC 불일치 (기대 0x{Crc.Crc32Words(entry):X8}, 장치 0x{crc:X8})");
-        Report(1, "진입점 기록 완료");
+        Report(1, "마무리 완료");
     }
 
     // ───────────── 계획 ─────────────

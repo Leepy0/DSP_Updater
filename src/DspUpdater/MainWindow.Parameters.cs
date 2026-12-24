@@ -15,8 +15,6 @@ public partial class MainWindow
     private bool _editing;      // 연결은 끝나고 파라미터를 읽거나 쓰는 중, 또는 창이 떠 있음
     private ParamPreset _preset = ParamPreset.Empty;    // 업데이트가 끝날 때마다 장치에 넣을 값
 
-    private void OnParamAfterMenu(object sender, RoutedEventArgs e) => SetParamAfter(ParamAfterMenu.IsChecked);
-
     private void OnParamAfterCheck(object sender, RoutedEventArgs e) => SetParamAfter(ParamAfterCheck.IsChecked == true);
 
     private void OnEditPreset(object sender, RoutedEventArgs e)
@@ -195,6 +193,8 @@ public partial class MainWindow
         AgvText.Text = "–";
         AgvText.ClearValue(System.Windows.Controls.TextBlock.ForegroundProperty);
         SetState(IcoSync, $"{port} 여는 중", "", null);
+        ShowPortState();
+        SetDeviceLink(DeviceLink.Waiting);
         AddLog(LogLevel.Info, $"파라미터 읽기 시작: {port}, 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
         var progress = new Progress<UpdateProgress>(OnProgress);
         void Log(LogLevel l, string m) => Dispatcher.InvokeAsync(() => AddLog(l, m));
@@ -233,6 +233,7 @@ public partial class MainWindow
                 AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송");
             }
             AddLog(LogLevel.Error, ex is LinkException { Detail: string d } ? $"{ex.Message} ({d})" : ex.Message);
+            ShowLinkFailure(ex, opened);
             var (what, fix) = Explain(ex, port, opened, touched: false);
             // F5는 펌웨어 업데이트이므로 여기서는 파라미터 읽기 단축키로 안내
             fix = fix.Replace("다시 시도(F5)", "파라미터 다시 읽기(Ctrl+E)", StringComparison.Ordinal);
@@ -246,6 +247,7 @@ public partial class MainWindow
             _lastFailed = false;        // 시작 버튼을 '다시 시도'로 바꾸지 않음 (그 버튼은 펌웨어 업데이트)
             _cts?.Dispose();
             _cts = null;
+            EndDeviceLink();
             SetIdleControls();
             UpdateMetricsIdleSide();
             UpdateStatusBar();

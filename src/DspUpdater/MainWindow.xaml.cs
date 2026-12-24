@@ -25,7 +25,7 @@ namespace DspUpdater;
 
 /// <summary>
 /// 메인 화면 (1안): 매번 쓰는 것(파일 · 포트 · 시작 · 진행 · 결과)만 화면에, 나머지는 메뉴.
-/// 창을 여백 없이 메뉴 막대 · 왼쪽(펌웨어 · 최근 파일 · 포트) · 오른쪽(상태 · 기록 · 시작) · 상태 막대로 채움
+/// 창을 여백 없이 메뉴 막대 · 연결 막대(포트 · 장치) · 왼쪽(펌웨어 · 파라미터) · 오른쪽(상태 · 기록 · 시작) · 상태 막대로 채움
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -69,6 +69,7 @@ public partial class MainWindow : Window
     private string _prevParams = "";    // 연속 작업: 직전 장치에서 바뀐 파라미터 (같은 화면에 표시, 적용을 안 켰으면 빈 값)
     private bool _countdown;            // 다음 장치 대기까지 3초 세는 중
     private bool _countdownStop;
+    private bool _portsLoaded;          // 켠 뒤 포트 목록을 한 번이라도 읽었음
     private string? _lostPort;          // 쓰던 USB 포트가 사라짐 (다른 포트를 대신 고르지 않음)
     private int _liveBaud;
     private int? _waitSeconds = 60;    // null: 제한 없이 기다림 (연속 작업)
@@ -121,7 +122,6 @@ public partial class MainWindow : Window
         _confirmFirst = _settings.GetBool("ConfirmFirstUse", true);
         _preset = ParamPreset.Parse(_settings.Get("ParamPreset", ""));
         _paramAfter = _settings.GetBool("ParamAfter", false) && _preset.Values.Count > 0;
-        FileDetails.IsExpanded = _settings.GetBool("FileDetails", false);
         ApplyTheme(_settings.Get("Theme", "System"));
         SyncMenus();
         RefreshRecent();
@@ -166,7 +166,7 @@ public partial class MainWindow : Window
         if (!File.Exists(path))
         {
             RemoveRecent(path);
-            ShowNotice("파일 없음", path, "옮겼거나 삭제된 파일, 최근 파일에서 뺌");
+            ShowNotice("파일 없음", path, "옮겼거나 삭제된 파일, 최근 파일 목록에서 제외");
             return;
         }
         LoadImage(path, quiet: false);
@@ -192,8 +192,8 @@ public partial class MainWindow : Window
             FileContent.Visibility = Visibility.Visible;
             FileName.Text = Path.GetFileName(path);
             FilePath.Text = $"{Path.GetDirectoryName(path)} · {fi.LastWriteTime:MM-dd HH:mm}";
-            FileSize.Text = $"{img.WordCount * 2 / 1024.0:0.0} KB · 섹터 {(img.UsedSectorText.Length > 0 ? img.UsedSectorText : "없음")} · {img.FormatName}";
-            FileCrc.Text = $"0x{img.Crc32:X8}";
+            FileInfoText.Text = $"{img.WordCount * 2 / 1024.0:0.0} KB · CRC32 0x{img.Crc32:X8}";
+            FileInfoText.ToolTip = $"섹터 {(img.UsedSectorText.Length > 0 ? img.UsedSectorText : "없음")}, {img.FormatName}";
             FileIssues.ItemsSource = issues.Count == 0
                 ? new[] { new IssueItem(IcoOk, "파일 검사 통과", "Ok") }
                 : issues.Select(i => new IssueItem(i.IsError ? IcoError : IcoWarn, i.Message, i.IsError ? "Error" : "Warn")).ToArray();
@@ -391,7 +391,7 @@ public partial class MainWindow : Window
         var items = RecentPaths().Select(p => new RecentItem(p)).ToList();
         var others = items.Where(r => !string.Equals(r.Path, current, StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
         RecentList.ItemsSource = others;
-        RecentPanel.Visibility = RecentSeparator.Visibility = others.Count == 0 || FirmwareDir.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        RecentPanel.Visibility = others.Count == 0 || FirmwareDir.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         MarkCurrentInFolder();
 
         RecentMenu.Items.Clear();
@@ -410,7 +410,7 @@ public partial class MainWindow : Window
 
     private void OnRefreshPorts(object sender, RoutedEventArgs e)
     {
-        if (!_running) _ = RefreshPortsAsync(SelectedPort ?? "", preferNew: false);
+        if (!_running) _ = RefreshPortsAsync(SelectedPort ?? "", preferNew: false, manual: true);
     }
 
     private void OnRefreshPortsKey(object sender, ExecutedRoutedEventArgs e) => OnRefreshPorts(sender, e);
@@ -419,11 +419,14 @@ public partial class MainWindow : Window
     /// 포트 목록을 다시 읽는다 (WMI 장치 이름 포함, UI 스레드 밖).
     /// preferNew: USB를 새로 꽂았을 때 새로 생긴 포트를 고른다
     /// </summary>
-    private async Task RefreshPortsAsync(string select, bool preferNew)
+    private async Task RefreshPortsAsync(string select, bool preferNew, bool manual = false)
     {
         var before = (PortBox.ItemsSource as IEnumerable<PortInfo>)?.Select(p => p.Name).ToHashSet() ?? [];
         IReadOnlyList<PortInfo> ports = await Task.Run(() => PortInfo.Enumerate());
         if (_running) { _portRefreshPending = true; return; }
+        bool first = !_portsLoaded;
+        _portsLoaded = true;
+        string? was = SelectedPort;
 
         // 쓰던 포트(USB 변환기)가 사라지면 다른 포트를 대신 고르지 않음: 엉뚱한 포트에서 60초를 기다리지 않게
         if (select.Length > 0 && before.Contains(select) && ports.All(p => p.Name != select))
@@ -441,8 +444,17 @@ public partial class MainWindow : Window
         PortBox.ItemsSource = ports;
         PortBox.SelectedItem = pick;
         _loading = false;
-        if (preferNew && pick != null && !before.Contains(pick.Name)) ShowToast($"{pick.Display} 연결됨");
-        SetIdle();
+        if (preferNew && pick != null && !before.Contains(pick.Name)) ShowToast($"{pick.Display} 감지됨");
+        else if (manual) ShowToast(ports.Count > 0 ? $"포트 {ports.Count}개 찾음" : "포트 없음");
+        bool changed = SelectedPort != was;
+        // 마우스나 USB 메모리만 꽂아도 여기로 옴. 결과 화면(다시 시도 안내, 장치에 펌웨어 없음 등)을 지우지 않고 연결 막대만 바꿈
+        if (first || (changed && !_lastOk && !_lastFailed)) SetIdle();
+        else
+        {
+            if (changed) _idleGen++;        // 다음 장치 대기 3초를 세는 중이면 멈춤: 다른 포트로 이어 가지 않게
+            ShowPortState();
+            if (changed || !_countdown) SetIdleControls();
+        }
     }
 
     private void OnPortChanged(object sender, SelectionChangedEventArgs e)
@@ -495,31 +507,21 @@ public partial class MainWindow : Window
         SetIdle();
     }
 
-    private void OnAutoNextMenu(object sender, RoutedEventArgs e) => SetAutoNext(AutoNextMenu.IsChecked);
+    private void OnRunMode(object sender, RoutedEventArgs e) => SetAutoNext(ChainRadio.IsChecked == true);
 
-    private void OnAutoNextCheck(object sender, RoutedEventArgs e) => SetAutoNext(AutoNextCheck.IsChecked == true);
-
-    /// <summary>연속 작업 켜기 · 끄기 (메뉴와 시작 버튼 옆 확인란이 같은 값). 결과 화면은 그대로 둠</summary>
+    /// <summary>한 대씩 · 연속 작업 (시작 버튼 옆). 결과 화면은 그대로 둠</summary>
     private void SetAutoNext(bool on)
     {
         _autoNext = on;
         _settings.Set("AutoNext", _autoNext);
         _settings.Save();
         SyncMenus();
-        UpdateStatusBar();
     }
 
     private void OnConfirmFirstMenu(object sender, RoutedEventArgs e)
     {
         _confirmFirst = ConfirmFirstMenu.IsChecked;
         _settings.Set("ConfirmFirstUse", _confirmFirst);
-        _settings.Save();
-    }
-
-    private void OnFileDetailsToggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        _settings.Set("FileDetails", FileDetails.IsExpanded);
         _settings.Save();
     }
 
@@ -546,15 +548,17 @@ public partial class MainWindow : Window
         Baud230.IsChecked = _baud == 230400;
         Baud460.IsChecked = _baud == 460800;
         Baud625.IsChecked = _baud == 625000;
-        Baud115.IsEnabled = Baud230.IsEnabled = Baud460.IsEnabled = Baud625.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
-        AutoNextMenu.IsChecked = _autoNext;
+        BaudMenu.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
         ConfirmFirstMenu.IsChecked = _confirmFirst;
-        AutoNextCheck.IsChecked = _autoNext;
-        ParamAfterMenu.IsChecked = _paramAfter;
+        ChainRadio.IsChecked = _autoNext;
+        SingleRadio.IsChecked = !_autoNext;
         ParamAfterCheck.IsChecked = _paramAfter;
-        ParametersMenu.IsEnabled = PresetMenu.IsEnabled = PresetLink.IsEnabled = !_running;
+        ParametersMenu.IsEnabled = ParametersButton.IsEnabled = PresetLink.IsEnabled = !_running;
         PresetLinkText.Text = _preset.Values.Count > 0 ? PresetSummary(3) : "적용할 값 정하기…";
         PresetLink.ToolTip = _preset.Values.Count > 0 ? $"{string.Join("\n", _preset.Texts)}\n\n눌러서 바꾸기" : null;
+        // 파라미터 칸은 왼쪽에 있으므로, 시작을 누르기 전에 함께 바뀌는 값이 있음을 버튼 옆에도
+        StartNote.Text = _paramAfter ? $"파라미터 {_preset.Values.Count}개도 적용" : "";
+        StartNote.Visibility = _paramAfter ? Visibility.Visible : Visibility.Collapsed;
         string theme = _settings.Get("Theme", "System");
         ThemeSystem.IsChecked = theme == "System";
         ThemeLight.IsChecked = theme == "Light";
@@ -586,6 +590,9 @@ public partial class MainWindow : Window
         root.Children.Add(rom);
         var erase = new CheckBox { Content = "펌웨어가 쓰지 않는 섹터도 지우기(_E)", IsChecked = _eraseAll, Margin = new Thickness(0, 0, 0, 8) };
         root.Children.Add(erase);
+        var loaderFolder = new Button { Content = "로더 폴더 열기", MinHeight = 40, Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 4, 0, 8), ToolTip = "시험용 외부 로더를 넣는 폴더" };
+        loaderFolder.Click += (_, _) => OpenFolder(Loaders.FolderPath);
+        root.Children.Add(loaderFolder);
         var err = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         err.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
         root.Children.Add(err);
@@ -640,8 +647,6 @@ public partial class MainWindow : Window
     };
 
     private void OnExit(object sender, RoutedEventArgs e) => Close();
-
-    private void OnOpenLoaderFolder(object sender, RoutedEventArgs e) => OpenFolder(Loaders.FolderPath);
 
     private void OnOpenLogFolder(object sender, RoutedEventArgs e) => OpenFolder(AppLog.Folder);
 
@@ -706,7 +711,7 @@ public partial class MainWindow : Window
         _countdownStop = true;
         _countdown = false;
         SetIdleControls();
-        ShowToast("연속 작업 대기 멈춤");
+        ShowToast("연속 작업 멈춤");
     }
 
     private void OnStartStop(object sender, RoutedEventArgs e)
@@ -795,6 +800,8 @@ public partial class MainWindow : Window
         AgvText.Text = "–";
         AgvText.ClearValue(TextBlock.ForegroundProperty);
         SetState(IcoSync, $"{port} 여는 중", "", null);
+        ShowPortState();
+        SetDeviceLink(DeviceLink.Waiting);
         AddLog(LogLevel.Info, $"시작{(rewrite ? " (처음부터 다시 쓰기)" : "")}: {port}, 파일 {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8}), 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
 
         DateTime? fileTime = File.Exists(image.Path) ? File.GetLastWriteTime(image.Path) : null;
@@ -853,7 +860,7 @@ public partial class MainWindow : Window
                 // 큰 제목에는 지금 할 일을, 소요 시간은 지표 칸에. CRC · 보율 · 재전송은 상세 로그에
                 ShowResult(true, r.Unchanged ? "이미 같은 펌웨어, 케이블 빼고 전원 다시 켜기" : "완료, 케이블 빼고 전원 다시 켜기",
                     $"{agv}{(rewrite ? "\n모든 섹터를 지우고 처음부터 다시 씀" : "")}{fell}{(paramNote.Length > 0 ? "\n" + paramNote : "")}" +
-                    (r.Unchanged ? "\n그래도 다시 쓰려면 도구 › 펌웨어 처음부터 다시 쓰기(Ctrl+F5)" : ""));
+                    (r.Unchanged ? "\n그래도 다시 쓰려면 장치 › 펌웨어 처음부터 다시 쓰기(Ctrl+F5)" : ""));
                 M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
                 _lastOk = true;
                 _chainCount = auto ? _chainCount + 1 : 1;
@@ -900,6 +907,7 @@ public partial class MainWindow : Window
             }
             else
             {
+                ShowLinkFailure(ex, opened);
                 var (what, fix) = Explain(ex, port, opened, touched);
                 AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0,
                                $"{(touched ? AppLog.FlashErased + "; " : "")}{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
@@ -918,6 +926,7 @@ public partial class MainWindow : Window
             _cts?.Dispose();
             _cts = null;
             _settings.Save();
+            EndDeviceLink();
             SetIdleControls();
             UpdateMetricsIdleSide();
             UpdateStatusBar();
@@ -974,7 +983,7 @@ public partial class MainWindow : Window
         if (_firstUseOk.Contains(key)) return true;
         AddLog(LogLevel.Warn, $"대상 확인: 처음 쓰는 펌웨어 파일 ({dev})");
         Notify(ok: false);
-        bool go = ConfirmDialog.Show(this, "이 펌웨어를 처음 쓰는 장치",
+        bool go = ConfirmDialog.Show(this, "처음 쓰는 펌웨어 파일",
             $"장치: {dev}\n파일: {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8})\n폴더: {Path.GetDirectoryName(image.Path)}\n\n" +
             "이 장치용 펌웨어가 맞는지 확인\n중단하면 장치 변경 없음",
             "이 장치에 쓰기", "중단");
@@ -1051,7 +1060,7 @@ public partial class MainWindow : Window
         {
             for (int i = 3; i > 0; i--)
             {
-                SetButton($"{i}초 뒤 다음 장치 대기 (Esc로 멈춤)");
+                SetButton($"{i}초 뒤 다음 장치 (Esc로 멈춤)");
                 await Task.Delay(1000);
                 if (_running || _countdownStop || _idleGen != mark || !_autoNext || _image == null) return;
             }
@@ -1099,8 +1108,9 @@ public partial class MainWindow : Window
         if (_liveBaud != p.Baud)
         {
             _liveBaud = p.Baud;
-            UpdateStatusBar();
+            _deviceLink = DeviceLink.None;      // 속도 표시를 다시 그림
         }
+        SetDeviceLink(waiting ? DeviceLink.Waiting : DeviceLink.Connected);
         TaskbarItemInfo.ProgressState = waiting ? TaskbarItemProgressState.Indeterminate : TaskbarItemProgressState.Normal;
         TaskbarItemInfo.ProgressValue = p.Overall;
         Bar.IsIndeterminate = waiting && _waitSeconds == null;
@@ -1145,6 +1155,8 @@ public partial class MainWindow : Window
     {
         if (_running || _loading) return;
         _idleGen++;
+        ShowPortState();
+        SetDeviceLink(DeviceLink.None);
         _lastFailed = false;
         _lastOk = false;
         SetIdleControls();
@@ -1163,6 +1175,8 @@ public partial class MainWindow : Window
         else if (PortBox.SelectedItem == null && _lostPort != null)
             SetState(IcoWarn, $"{_lostPort} 분리됨", "USB 변환기 다시 꽂기, 또는 다른 포트 선택",
                 "SystemFillColorCautionBrush");
+        else if (PortBox.SelectedItem == null && !_portsLoaded)
+            SetState(IcoSync, "COM 포트 찾는 중", "", null);
         else if (PortBox.SelectedItem == null)
             SetState(IcoWarn, "COM 포트 없음", "USB-시리얼 변환기 꽂기", "SystemFillColorCautionBrush");
         else
@@ -1208,11 +1222,10 @@ public partial class MainWindow : Window
     private void UpdateStatusBar()
     {
         if (_toastTimer?.IsEnabled == true) return;
-        string port = SelectedPort ?? "포트 없음";
-        // 통신 속도는 여기 한 곳에만: 작업 중에는 지금 속도, 대기 중에는 설정한 속도
-        string baud = _running ? $"지금 {_liveBaud:N0} bps (목표 {_baud:N0})" : $"{_baud:N0} bps";
-        StatusLeft.Text = $"{port} · {baud} · 크리스탈 {_oscMHz:0.###} MHz · ROM {_romBaud:N0} bps" +
-                          (_eraseAll ? "" : " · 쓰는 섹터만 지움") + (_autoNext ? " · 연속 작업" : "");
+        // 포트와 지금 속도는 위 연결 막대에. 여기는 설정한 속도와, 고급 설정 가운데 기본값에서 바꾼 것만
+        StatusLeft.Text = $"통신 속도 {_baud:N0} bps" +
+                          (_oscMHz == 20 ? "" : $" · 크리스탈 {_oscMHz:0.###} MHz") + (_romBaud == 19200 ? "" : $" · ROM 부트 {_romBaud:N0} bps") +
+                          (_eraseAll ? "" : " · 쓰는 섹터만 지움");
         StatusRight.Text = $"v{Updater.VersionText} · {Updater.ChannelName}";
     }
 
@@ -1231,7 +1244,7 @@ public partial class MainWindow : Window
         if (_image == null)
         {
             StartButton.IsEnabled = true;
-            SetButton("펌웨어 열기… (Ctrl+O)");
+            SetButton("펌웨어 파일 열기… (Ctrl+O)");
         }
         else
         {
@@ -1239,8 +1252,7 @@ public partial class MainWindow : Window
             // 성공 뒤에는 '다음 장치'임을 분명히 (케이블을 그대로 둔 채 같은 장치를 다시 하지 않게)
             SetButton(_lastFailed ? "다시 시도 (F5)" : _lastOk ? "다음 장치 업데이트 (F5)" : "업데이트 시작 (F5)");
         }
-        OpenButton.Content = _image == null ? "열기…" : "바꾸기…";
-        RecentList.IsEnabled = FolderPanel.IsEnabled = true;
+        RecentList.IsEnabled = FolderPanel.IsEnabled = FolderButton.IsEnabled = true;
         ConnectionPanel.IsEnabled = true;
         SyncMenus();
     }
@@ -1251,7 +1263,7 @@ public partial class MainWindow : Window
         SetButton("취소 (Esc)");
         _stepsShown = true;
         UpdateStepVisibility();
-        RecentList.IsEnabled = FolderPanel.IsEnabled = false;
+        RecentList.IsEnabled = FolderPanel.IsEnabled = FolderButton.IsEnabled = false;
         ConnectionPanel.IsEnabled = false;
         MetricsPanel.Opacity = 1;
         SyncMenus();
@@ -1402,8 +1414,17 @@ public partial class MainWindow : Window
     private void OnRightPaneSizeChanged(object sender, SizeChangedEventArgs e)
     {
         _compact = e.NewSize.Height < 420;
+        // 좁은 창에서는 버튼을 줄여 작업 방식 두 칸이 잘리지 않게
+        StartButton.Width = Math.Clamp(e.NewSize.Width - 224, 240, 320);
         UpdateStepVisibility();
         StatePanel.Margin = _compact ? new Thickness(16, 8, 16, 8) : new Thickness(16);
+    }
+
+    /// <summary>폴더 목록 높이: 창이 허락하는 만큼 늘리되 아래 파라미터 칸까지 스크롤 없이 보이게. 작은 창에서도 세 줄은 남김</summary>
+    private void OnLeftPaneSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double rest = FirmwarePanel.ActualHeight - FolderScroll.ActualHeight + ParamPanel.ActualHeight + 4 * 16 + 1;
+        FolderScroll.MaxHeight = Math.Max(120, Math.Floor(LeftPane.ActualHeight - rest));
     }
 
     /// <summary>상태 막대 알림 (작업 중에도 표시, 상태 영역은 건드리지 않음)</summary>
@@ -1412,8 +1433,6 @@ public partial class MainWindow : Window
         AddLog(LogLevel.Warn, text);
         ShowToast(text);
     }
-
-    private void OnCopyLog(object sender, RoutedEventArgs e) => CopyLog(_log);
 
     private void CopyLog(IEnumerable<LogLine> lines)
     {
@@ -1717,13 +1736,13 @@ public partial class MainWindow : Window
         base.OnKeyDown(e);
     }
 
-    /// <summary>F6 / Shift+F6: 왼쪽(파일 · 포트) → 시작 버튼 → 기록 순서로 영역 이동</summary>
+    /// <summary>F6 / Shift+F6: 포트 → 왼쪽(파일 · 파라미터) → 기록 → 시작 버튼, 보이는 순서로 영역 이동</summary>
     private void MovePane(bool back)
     {
-        UIElement[] panes = [OpenButton.IsEnabled ? OpenButton : PortBox, StartButton, LogList];
+        UIElement[] panes = _running ? [LogList, StartButton] : [PortBox, OpenButton, LogList, StartButton];
         var focused = Keyboard.FocusedElement as DependencyObject;
         int cur = Array.FindIndex(panes, p => focused != null && (p == focused || p.IsAncestorOf(focused)));
-        if (cur < 0 && focused != null && LeftPane.IsAncestorOf(focused)) cur = 0;
+        if (cur < 0 && focused != null && LeftPane.IsAncestorOf(focused)) cur = Array.IndexOf(panes, OpenButton);
         int next = ((cur < 0 ? (back ? 0 : -1) : cur) + (back ? -1 : 1) + panes.Length) % panes.Length;
         if (panes[next] is ListBox lb && !lb.Items.IsEmpty)
         {

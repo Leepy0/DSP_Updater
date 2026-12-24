@@ -277,7 +277,7 @@ public class LinkFaultTests
         LoaderSet loaders = TestImages.Loaders();
         var s = new UpdateSession(new SilentLink { Reply = 0x00 }, loaders, TestImages.App(0x100), new UpdateOptions { WaitDeviceSeconds = 1 });
         var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
-        Assert.Contains("부트 모드 아님", ex.Message);
+        Assert.Contains("업데이트 모드 아님", ex.Message);
         Assert.False(ex.NoResponse);     // 연속 작업에서도 '대기 종료'로 숨기지 않음
     }
 

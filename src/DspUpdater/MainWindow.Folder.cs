@@ -50,10 +50,10 @@ public partial class MainWindow
     private async Task RefreshFolderAsync()
     {
         string dir = FirmwareDir;
-        FolderPath.Text = dir.Length > 0 ? dir : "선택한 폴더의 .out 목록 표시";
-        FolderPath.ToolTip = dir.Length > 0 ? dir : null;
+        FolderPath.Text = dir;
+        FolderPath.ToolTip = $"{dir}\n최근에 수정한 파일부터 표시";
         FolderButton.Content = dir.Length > 0 ? "폴더 변경…" : "폴더 선택…";
-        FolderRefresh.Visibility = dir.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FolderPanel.Visibility = dir.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (dir.Length == 0)
         {
             ShowFolderNote("");
@@ -89,7 +89,7 @@ public partial class MainWindow
             MarkCurrentInFolder();
         }
         ShowFolderNote(error.Length > 0 ? error
-            : files.Count == 0 ? "폴더에 .out 없음, 하위 폴더 제외"
+            : files.Count == 0 ? "이 폴더에 .out 없음, 하위 폴더는 찾지 않음"
             : files.Count > FolderListMax ? $"{files.Count}개 중 최신 {FolderListMax}개만 표시"
             : "");
     }
@@ -114,7 +114,7 @@ public partial class MainWindow
         if (_running || sender is not FrameworkElement { Tag: string path }) return;
         if (!File.Exists(path))
         {
-            ShowNotice("파일 없음", path, "옮겼거나 삭제된 파일, 폴더 목록 다시 읽음");
+            ShowNotice("파일 없음", path, "옮겼거나 삭제된 파일, 폴더 목록을 다시 읽음");
             _ = RefreshFolderAsync();
             return;
         }
