@@ -303,7 +303,7 @@
                         </StackPanel>
                     </Grid>
                     <ProgressBar x:Name="Bar" Height="8" Margin="0,16,0,12" Maximum="1" />
-                    <!-- 지표 3칸: 진행(또는 시간) · 오늘 실적 · AGV. 통신 속도는 상태 막대에만 -->
+                    <!-- 지표 3칸: 진행(또는 시간) · 현재 파일 실적 · AGV. 통신 속도는 상태 막대에만 -->
                     <Grid x:Name="MetricsPanel">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -314,8 +314,8 @@
                             <TextBlock x:Name="M1Label" Text="예상 시간" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M1" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="오늘" Style="{StaticResource Caption}" />
+                        <StackPanel Grid.Column="1" ToolTip="지금 연 .out의 전체 기간 성공, 실패 건수 (CRC32가 같은 기록)">
+                            <TextBlock Text="현재 파일" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M2" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" ToolTip="장치 EEPROM에 저장된 TYPE과 ID">

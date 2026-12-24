@@ -82,7 +82,7 @@ public static class AppLog
                 string At(int i) => i >= 0 && i < c.Length ? c[i] : "";
                 if (!DateTime.TryParseExact(At(cTime), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime t)) continue;
                 DateTime? ft = DateTime.TryParseExact(At(cFt), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime f) ? f : null;
-                uint crc = uint.TryParse(At(cCrc).Replace("0x", ""), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint cv) ? cv : 0;
+                uint crc = Csv.ParseCrc(At(cCrc)) ?? 0;
                 int? type = int.TryParse(At(cType), out int tv) ? tv : null;
                 int? id = int.TryParse(At(cId), out int iv) ? iv : null;
                 list.Add(new ResultEntry(t, At(cRes), At(cFile).TrimStart('\''), ft, crc, type, id, cEe < 0 ? "none" : At(cEe),
@@ -128,8 +128,8 @@ public static class AppLog
         }
     }
 
-    /// <summary>오늘 성공 · 실패 건수 (취소 제외)</summary>
-    public static (int Ok, int Fail) Today()
+    /// <summary>이 펌웨어(CRC32)의 성공 · 실패 건수 (취소 제외, 전체 기간)</summary>
+    public static (int Ok, int Fail) CountFirmware(uint crc)
     {
         try
         {
@@ -138,7 +138,7 @@ public static class AppLog
             using var rd = new StreamReader(fs, Encoding.UTF8);
             var lines = new List<string>();
             for (string? l = rd.ReadLine(); l != null; l = rd.ReadLine()) lines.Add(l);
-            return Csv.CountDay(lines, DateTime.Now);
+            return Csv.CountFirmware(lines, crc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

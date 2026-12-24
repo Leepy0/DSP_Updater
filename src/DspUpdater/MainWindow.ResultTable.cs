@@ -16,10 +16,11 @@ using DspUpdater.Core;
 
 namespace DspUpdater;
 
-/// <summary>결과 기록 표로 보기: AGV별 최신 업데이트 / 전체 기록, 날짜·시간 범위 필터</summary>
+/// <summary>결과 기록 표로 보기: AGV별 최신 업데이트 / 전체 기록, 현재 파일(기본) / 모든 파일, 날짜·시간 범위 필터</summary>
 public partial class MainWindow
 {
     private Window? _tableWindow;
+    private Action? _tableFileChanged;   // 표를 열어 둔 채 메인 화면의 파일이 바뀌면 다시 거름
 
     /// <summary>표 한 줄. 정렬은 DateTime · int 값으로, 표시는 열 형식으로</summary>
     public sealed record ResultTableRow(DateTime At, string Result, int? AgvType, int? AgvId, string File, DateTime? FileTime,
@@ -50,7 +51,7 @@ public partial class MainWindow
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // ── 위: 보기 · 기간(오늘 · 7일 · 전체) · 결과 · 검색. 날짜 · 시각 직접 입력은 '기간 지정…'을 눌렀을 때만 ──
+        // ── 위: 보기 · 파일 · 기간(오늘 · 7일 · 전체) · 결과 · 검색. 날짜 · 시각 직접 입력은 '기간 지정…'을 눌렀을 때만 ──
         var topPanel = new StackPanel { Margin = new Thickness(16, 16, 16, 0) };
         var top = new WrapPanel();
         var custom = new WrapPanel { Visibility = Visibility.Collapsed };
@@ -66,6 +67,11 @@ public partial class MainWindow
         }
         var mode = Combo("보기", "AGV별 최신", "전체 기록");
         mode.Width = 140;
+        // 같은 파일인지는 CRC32로 판단 (같은 이름으로 다시 빌드하면 다른 파일). 연 파일이 없으면 모든 파일만
+        var scope = Combo("파일", "현재 파일", "모든 파일");
+        scope.Width = 120;
+        scope.IsEnabled = _image != null;
+        if (_image == null) scope.SelectedIndex = 1;
         var result = Combo("결과", "성공만", "전체 결과");
         result.Width = 120;
         DateTime first = all.Count > 0 ? all.Min(r => r.At) : DateTime.Today;
@@ -88,6 +94,7 @@ public partial class MainWindow
         }
         var search = new TextBox { Width = 180, MinHeight = 40, Margin = gap, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "TYPE, ID, 파일 이름 검색 (Ctrl+F)" };
         top.Children.Add(mode);
+        top.Children.Add(scope);
         top.Children.Add(Quick("오늘", () => SetRange(DateTime.Today, DateTime.Today)));
         top.Children.Add(Quick("7일", () => SetRange(DateTime.Today.AddDays(-6), DateTime.Today)));
         ToggleButton allRange = Quick("전체", () => SetRange(first.Date, DateTime.Today));
@@ -272,7 +279,8 @@ public partial class MainWindow
             DateTime to = (toDate.SelectedDate ?? DateTime.MaxValue.Date) + tt + TimeSpan.FromSeconds(59);
             bool okOnly = result.SelectedIndex == 0;
             string q = search.Text.Trim();
-            var inRange = all.Where(r => r.At >= from && r.At <= to && (!okOnly || r.Result == "ok")).ToList();
+            uint? crc = scope.SelectedIndex == 0 ? _image?.Crc32 : null;
+            var inRange = all.Where(r => (crc == null || r.Crc == crc) && r.At >= from && r.At <= to && (!okOnly || r.Result == "ok")).ToList();
             bool perAgv = mode.SelectedIndex == 0;
             int unknown = 0;
             if (perAgv)
@@ -299,6 +307,7 @@ public partial class MainWindow
             count.Text = perAgv
                 ? $"AGV {rows.Count}대, 기록 {inRange.Count}건" + (unknown > 0 ? $" (TYPE, ID 모르는 {unknown}건 제외)" : "")
                 : $"{rows.Count}건";
+            if (crc != null && !all.Any(r => r.Crc == crc)) count.Text = "현재 파일 기록 없음, 이전 기록은 '모든 파일' 선택";
         }
 
         ResultTableRow ToRow(ResultEntry r, int n) =>
@@ -307,6 +316,7 @@ public partial class MainWindow
                 FriendlyDetail(r));
 
         mode.SelectionChanged += (_, _) => Refresh();
+        scope.SelectionChanged += (_, _) => Refresh();
         result.SelectionChanged += (_, _) => Refresh();
         fromDate.SelectedDateChanged += (_, _) => Refresh();
         toDate.SelectedDateChanged += (_, _) => Refresh();
@@ -323,6 +333,15 @@ public partial class MainWindow
             Refresh();
         }
         _results.CollectionChanged += OnNew;
+        _tableFileChanged = () =>
+        {
+            if (!scope.IsEnabled)
+            {
+                scope.IsEnabled = true;
+                scope.SelectedIndex = 0;
+            }
+            Refresh();
+        };
         w.InputBindings.Add(new KeyBinding(new RelayCommand(() => search.Focus()), Key.F, ModifierKeys.Control));
         w.Closing += (_, _) =>
         {
@@ -332,6 +351,7 @@ public partial class MainWindow
         w.Closed += (_, _) =>
         {
             _results.CollectionChanged -= OnNew;
+            _tableFileChanged = null;
             _tableWindow = null;
         };
         Refresh();

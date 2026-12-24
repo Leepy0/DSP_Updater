@@ -46,27 +46,31 @@ public static class Csv
     }
 
     /// <summary>
-    /// 오늘 성공 · 실패 건수 (취소 제외). 머리줄에서 time · result 열 위치를 찾고, 따옴표 안의 쉼표에 밀리지 않게 칸 단위로 셈
+    /// 같은 펌웨어(CRC32)의 성공 · 실패 건수 (취소 제외, 전체 기간). 머리줄에서 crc32 · result 열 위치를 찾고, 따옴표 안의 쉼표에 밀리지 않게 칸 단위로 셈
     /// </summary>
-    public static (int Ok, int Fail) CountDay(IEnumerable<string> lines, DateTime day)
+    public static (int Ok, int Fail) CountFirmware(IEnumerable<string> lines, uint crc)
     {
-        string prefix = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        int cTime = 0, cRes = 4, ok = 0, fail = 0;
+        int cCrc = -1, cRes = -1, ok = 0, fail = 0;
         bool first = true;
         foreach (string l in lines)
         {
+            string[] c = Split(first ? l.TrimStart('\uFEFF') : l);
             if (first)
             {
                 first = false;
-                string[] h = Split(l.TrimStart('\uFEFF'));
-                if (Array.IndexOf(h, "result") is int ri and >= 0) { cRes = ri; cTime = Math.Max(0, Array.IndexOf(h, "time")); continue; }
+                cCrc = Array.IndexOf(c, "crc32");
+                cRes = Array.IndexOf(c, "result");
+                if (cCrc < 0 || cRes < 0) return (0, 0);
+                continue;
             }
-            if (!l.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            string[] c = Split(l);
-            if (c.Length <= Math.Max(cRes, cTime) || !c[cTime].StartsWith(prefix, StringComparison.Ordinal)) continue;
+            if (c.Length <= Math.Max(cCrc, cRes) || ParseCrc(c[cCrc]) != crc) continue;
             if (c[cRes] == "ok") ok++;
             else if (c[cRes] == "fail") fail++;
         }
         return (ok, fail);
     }
+
+    /// <summary>기록의 CRC32 칸 (0x1234ABCD). 읽을 수 없으면 null</summary>
+    public static uint? ParseCrc(string s) =>
+        uint.TryParse(s.Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint v) ? v : null;
 }
