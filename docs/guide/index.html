@@ -30,67 +30,60 @@ nav a:focus-visible{outline-color:#1257c0}
 small a{color:inherit}
 .cards{grid-template-columns:minmax(0,1fr)}.cards img{aspect-ratio:1200/1640}
 small{display:block;margin-top:20px;font-size:14px;opacity:.75}
-@media(min-width:900px){.four{grid-template-columns:repeat(4,minmax(0,1fr))}.three,.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:900px){.four{grid-template-columns:repeat(4,minmax(0,1fr))}.three,.cards,.focus{grid-template-columns:repeat(3,minmax(0,1fr))}.focus li:first-child{grid-area:1/1/3/3}.five{grid-template-columns:repeat(6,minmax(0,1fr))}.five li{grid-column:span 2}.five li:nth-child(n+4){grid-column:span 3}}
+@media(min-width:561px) and (max-width:899px){.five li:last-child,.three li:last-child:nth-child(odd),.focus li:first-child{grid-column:span 2}}
 @media(max-width:560px){ol,ul{grid-template-columns:minmax(0,1fr)}.get a{width:100%;justify-content:center}}
 </style></head><body>
 <header><video id="v" src="guide.mp4" poster="poster.jpg" muted loop playsinline controls preload="auto" aria-label="사용법 강의 영상, 14.5초"></video></header>
 <div class="get"><div><h1>DSP Updater 사용법</h1>
 <a href="https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe" target="_blank" rel="noopener"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3v13M7 11l6 6 6-6M4 23h18"/></svg>최신 버전 받기</a></div></div>
-<nav><a href="#update">업데이트</a><a href="#batch">연속 작업</a><a href="#parameters">파라미터</a><a href="#compare">비교</a></nav>
+<nav><a href="#update">업데이트</a><a href="#batch">연속 작업</a><a href="#parameters">파라미터</a><a href="#more">결과 표</a><a href="#compare">비교</a></nav>
 <main>
 <h2 id="install">설치</h2>
 <ol class="four">
-<li><img src="install-1.webp?v=1224c" width="1200" height="900" alt="받은 파일 DspUpdater.exe 열기"></li>
-<li><img src="install-2.webp?v=1224c" width="1200" height="900" alt="Windows의 PC 보호 창, 추가 정보 선택"></li>
-<li><img src="install-3.webp?v=1224c" width="1200" height="900" alt="앱 이름 DspUpdater.exe 확인, 실행 선택"></li>
-<li><img src="install-4.webp?v=1224c" width="1200" height="900" alt="첫 실행 시 펌웨어 폴더 선택"></li>
+<li><img src="install-1.webp?v=1224d" width="1200" height="900" alt="받은 파일 DspUpdater.exe 열기"></li>
+<li><img src="install-2.webp?v=1224d" width="1200" height="900" alt="Windows의 PC 보호 창, 추가 정보 선택"></li>
+<li><img src="install-3.webp?v=1224d" width="1200" height="900" alt="앱 이름 DspUpdater.exe 확인, 실행 선택"></li>
+<li><img src="install-4.webp?v=1224d" width="1200" height="900" alt="첫 실행 시 펌웨어 폴더 선택"></li>
 </ol>
 <h2 id="update">업데이트</h2>
-<ol class="three">
-<li><img src="step-1.webp?v=1224c" width="1200" height="900" loading="lazy" alt="1. 장치 전원 끄고 RS232 케이블 연결"></li>
-<li><img src="step-2.webp?v=1224c" width="1200" height="900" loading="lazy" alt="2. 장치 전원 켜기"></li>
-<li><img src="step-3.webp?v=1224c" width="1200" height="900" loading="lazy" alt="3. 펌웨어 .out 파일 선택"></li>
-<li><img src="step-4.webp?v=1224c" width="1200" height="900" loading="lazy" alt="4. 업데이트 시작 (F5)"></li>
-<li><img src="step-5.webp?v=1224c" width="1200" height="900" loading="lazy" alt="5. 처음 쓰는 펌웨어는 TYPE 확인, 이 장치에 쓰기"></li>
-<li><img src="step-6.webp?v=1224c" width="1200" height="900" loading="lazy" alt="6. 진행 중 전원 끄지 말 것, 케이블 빼지 말 것"></li>
-<li><img src="step-7.webp?v=1224c" width="1200" height="900" loading="lazy" alt="7. 완료 후 케이블 빼고 전원 다시 켜기"></li>
-<li><img src="step-8.webp?v=1224c" width="1200" height="900" loading="lazy" alt="실패 시 케이블 꽂은 채 전원 껐다 켜고 다시 시도"></li>
-<li><img src="step-9.webp?v=1224c" width="1200" height="900" loading="lazy" alt="필수: 프로그램 0.9.1 이하로 업데이트한 AGV는 재업데이트"></li>
+<ol class="five">
+<li><img src="step-1.webp?v=1224d" width="1200" height="900" loading="lazy" alt="1. 장치 전원 끄고 RS232 케이블 연결"></li>
+<li><img src="step-2.webp?v=1224d" width="1200" height="900" loading="lazy" alt="2. 장치 전원 켜기"></li>
+<li><img src="step-3.webp?v=1224d" width="1200" height="900" loading="lazy" alt="3. 펌웨어 .out 파일 선택"></li>
+<li><img src="step-4.webp?v=1224d" width="1200" height="900" loading="lazy" alt="4. 업데이트 시작 (F5)"></li>
+<li><img src="step-5.webp?v=1224d" width="1200" height="900" loading="lazy" alt="5. 완료 후 케이블 빼고 전원 다시 켜기"></li>
 </ol>
 <h2 id="batch">연속 작업</h2>
 <ol class="four">
-<li><img src="chain-1.webp?v=1224c" width="1200" height="900" loading="lazy" alt="1. 연속 작업 선택 후 시작"></li>
-<li><img src="chain-2.webp?v=1224c" width="1200" height="900" loading="lazy" alt="2. 다음 AGV 전원 끄고 케이블 연결"></li>
-<li><img src="chain-3.webp?v=1224c" width="1200" height="900" loading="lazy" alt="3. 전원 켜면 자동 시작"></li>
-<li><img src="chain-4.webp?v=1224c" width="1200" height="900" loading="lazy" alt="4. 종료는 Esc"></li>
+<li><img src="chain-1.webp?v=1224d" width="1200" height="900" loading="lazy" alt="1. 연속 작업 선택 후 시작"></li>
+<li><img src="chain-2.webp?v=1224d" width="1200" height="900" loading="lazy" alt="2. 다음 AGV 전원 끄고 케이블 연결"></li>
+<li><img src="chain-3.webp?v=1224d" width="1200" height="900" loading="lazy" alt="3. 전원 켜면 자동 시작"></li>
+<li><img src="chain-4.webp?v=1224d" width="1200" height="900" loading="lazy" alt="4. 종료는 Esc"></li>
 </ol>
 <h2 id="parameters">파라미터 변경</h2>
 <ol class="three">
-<li><img src="par-1.webp?v=1224c" width="1200" height="900" loading="lazy" alt="1. 장치 전원 끄고 케이블 연결 후 켜기"></li>
-<li><img src="par-2.webp?v=1224c" width="1200" height="900" loading="lazy" alt="2. 도구 메뉴, 파라미터 읽기, 수정 (Ctrl+E), 펌웨어 파일 불필요"></li>
-<li><img src="par-3.webp?v=1224c" width="1200" height="900" loading="lazy" alt="3. 새 값 입력"></li>
-<li><img src="par-4.webp?v=1224c" width="1200" height="900" loading="lazy" alt="4. 장치에 저장, 확인 창에서 한 번 더 장치에 저장"></li>
-<li><img src="par-5.webp?v=1224c" width="1200" height="900" loading="lazy" alt="5. 케이블 빼고 전원 다시 켜기, 새 값 적용"></li>
-<li><img src="par-6.webp?v=1224c" width="1200" height="900" loading="lazy" alt="원래 값 복구는 백업 불러오기"></li>
+<li><img src="par-1.webp?v=1224d" width="1200" height="900" loading="lazy" alt="1. 연결: 전원 끄고 케이블 연결 후 켜기"></li>
+<li><img src="par-2.webp?v=1224d" width="1200" height="900" loading="lazy" alt="2. 설정: 파라미터 창(Ctrl+E)에서 값 입력 후 장치에 저장"></li>
+<li><img src="par-3.webp?v=1224d" width="1200" height="900" loading="lazy" alt="3. 완료: 케이블 빼고 전원 다시 켜기"></li>
 </ol>
 <h2 id="auto-parameters">업데이트 후 파라미터 적용</h2>
 <ol class="three">
-<li><img src="pre-1.webp?v=1224c" width="1200" height="900" loading="lazy" alt="1. 적용할 값 정하기"></li>
-<li><img src="pre-2.webp?v=1224c" width="1200" height="900" loading="lazy" alt="2. 바꿀 값만 입력 후 저장, 빈 칸은 장치 값 유지, AGV ID 제외"></li>
-<li><img src="pre-3.webp?v=1224c" width="1200" height="900" loading="lazy" alt="3. 업데이트 후 파라미터 적용 선택 후 시작, 업데이트마다 자동 저장"></li>
+<li><img src="pre-1.webp?v=1224d" width="1200" height="900" loading="lazy" alt="1. 적용할 값 정하기"></li>
+<li><img src="pre-2.webp?v=1224d" width="1200" height="900" loading="lazy" alt="2. 바꿀 값만 입력 후 저장, 빈 칸은 장치 값 유지, AGV ID 제외"></li>
+<li><img src="pre-3.webp?v=1224d" width="1200" height="900" loading="lazy" alt="3. 업데이트 후 파라미터 적용 선택 후 시작, 업데이트마다 자동 저장"></li>
 </ol>
 <h2 id="more">기타 기능</h2>
-<ol class="four">
-<li><img src="etc-1.webp?v=1224c" width="1200" height="900" loading="lazy" alt="결과 표 (Ctrl+T): AGV별 최근 펌웨어, 결과, 소요 시간, CSV 저장"></li>
-<li><img src="etc-2.webp?v=1224c" width="1200" height="900" loading="lazy" alt="통신 속도 460,800 bps 유지, 연결 불가 시 자동 하향"></li>
-<li><img src="etc-3.webp?v=1224c" width="1200" height="900" loading="lazy" alt="처음부터 다시 쓰기 (Ctrl+F5), 파라미터 유지"></li>
-<li><img src="etc-4.webp?v=1224c" width="1200" height="900" loading="lazy" alt="프로그램 업데이트: 오른쪽 위 새 버전 표시, 업데이트 선택"></li>
+<ol class="focus">
+<li><img src="etc-1.webp?v=1224d" width="1200" height="900" loading="lazy" alt="결과 표 (Ctrl+T): AGV ID별 펌웨어, 업데이트 시각, 결과, 소요 시간 자동 기록"></li>
+<li><img src="etc-2.webp?v=1224d" width="1200" height="900" loading="lazy" alt="기존: 다수 AGV 업데이트 시 ID 수기 기록으로 추적"></li>
+<li><img src="etc-3.webp?v=1224d" width="1200" height="900" loading="lazy" alt="신규 버전 업데이트 자동 적용 지원"></li>
 </ol>
 <h2 id="compare">방식 비교</h2>
 <ol class="cards">
-<li><img src="cmp-1.webp?v=1224c" width="1200" height="1640" loading="lazy" alt="DSP Updater: 1회 업데이트 실측 약 13초. 장점: RS232 다운로드 케이블 2.6만 원, SDFlash와 동일 케이블 사용, 파라미터 변경, 연속 작업, 결과 자동 기록, 설치 불필요. 단점: 디버깅 불가, TMS320F2808 전용, 지우기 중 전원 차단 시 위험. 용도: 현장 업데이트, 파라미터 변경"></li>
-<li><img src="cmp-2.webp?v=1224c" width="1200" height="1640" loading="lazy" alt="SDS 200i: 제품가 68만 원. 장점: 디버깅 가능, 부팅 불가 보드도 쓰기 가능, F28x 전 계열 지원, PC와 보드 절연. 단점: 단순 고장 수리비 12만 원부터, 현장 파손 잦음, CCS 또는 UniFlash 필요, 파라미터 화면 없음. 용도: 개발, 디버깅, 보드 복구"></li>
-<li><img src="cmp-3.webp?v=1224c" width="1200" height="1640" loading="lazy" alt="SDFlash RS232: 1회 업데이트 약 5분, 19,200 bps. 장점: RS232 다운로드 케이블 2.6만 원, DSP Updater와 동일 케이블 사용, 에뮬레이터 불필요. 단점: DSP Updater의 약 23배 시간, 디버깅 불가, 파라미터 변경 불가, 연속 작업과 자동 기록 없음, 지우기 중 전원 차단 시 위험. 용도: 예비 수단"></li>
+<li><img src="cmp-1.webp?v=1224d" width="1200" height="1640" loading="lazy" alt="DSP Updater: 1회 업데이트 실측 약 13초. 장점: RS232 다운로드 케이블 2.6만 원, SDFlash와 동일 케이블 사용, 파라미터 변경, 연속 작업, 결과 자동 기록, 설치 불필요. 단점: 디버깅 불가, TMS320F2808 전용, 지우기 중 전원 차단 시 위험. 용도: 현장 업데이트, 파라미터 변경"></li>
+<li><img src="cmp-2.webp?v=1224d" width="1200" height="1640" loading="lazy" alt="SDS 200i: 제품가 68만 원. 장점: 디버깅 가능, 부팅 불가 보드도 쓰기 가능, F28x 전 계열 지원, PC와 보드 절연. 단점: 단순 고장 수리비 12만 원부터, 현장 파손 잦음, CCS 또는 UniFlash 필요, 파라미터 화면 없음. 용도: 개발, 디버깅, 보드 복구"></li>
+<li><img src="cmp-3.webp?v=1224d" width="1200" height="1640" loading="lazy" alt="SDFlash RS232: 1회 업데이트 약 5분, 19,200 bps. 장점: RS232 다운로드 케이블 2.6만 원, DSP Updater와 동일 케이블 사용, 에뮬레이터 불필요. 단점: DSP Updater의 약 23배 시간, 디버깅 불가, 파라미터 변경 불가, 연속 작업과 자동 기록 없음, 지우기 중 전원 차단 시 위험. 용도: 예비 수단"></li>
 </ol>
 <small>v0.12.0 기준, 예시 그림 (실제 장치 모양, 단자 위치와 다를 수 있음)<br>SDS 200i 사양: <a href="https://www.tms320f28x.co.kr/data/goods/swgoods/5026/SDS200i_Manual_V101.pdf">제품 매뉴얼</a>, 시간과 가격: 현장 사례</small>
 </main>
