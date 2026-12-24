@@ -623,18 +623,23 @@ public class CsvTests
     }
 
     [Fact]
-    public void CountDay_IgnoresCommasInsideQuotes()
+    public void CountFirmware_CountsSameCrcOnAllDays()
     {
-        var day = new DateTime(2026, 12, 20);
         string[] lines =
         [
             "\uFEFFtime,port,file,crc32,result,seconds",
-            "2026-12-20 10:00:00,COM3,\"C:\\a,b.out\",0x1,ok,20.0",
-            "2026-12-20 10:01:00,COM3,C:\\c.out,0x1,fail,3.0",
-            "2026-12-20 10:02:00,COM3,C:\\c.out,0x1,cancel,3.0",
-            "2026-12-19 10:02:00,COM3,C:\\c.out,0x1,ok,3.0",
+            "2026-12-20 10:00:00,COM3,\"C:\\a,b.out\",0x0000ABCD,ok,20.0",
+            "2026-12-19 10:01:00,COM3,C:\\c.out,0x0000ABCD,ok,20.0",
+            "2026-12-20 10:02:00,COM3,C:\\c.out,0x0000ABCD,fail,3.0",
+            "2026-12-20 10:03:00,COM3,C:\\c.out,0x0000ABCD,cancel,3.0",
+            "2026-12-20 10:04:00,COM3,C:\\c.out,0x0000ABCE,ok,20.0",
+            "2026-12-20 10:05:00,COM3,C:\\c.out,,fail,3.0",
+            "2026-12-20 10:06:00,COM3",
         ];
-        Assert.Equal((1, 1), Csv.CountDay(lines, day));
+        Assert.Equal((2, 1), Csv.CountFirmware(lines, 0xABCD));
+        Assert.Equal((1, 0), Csv.CountFirmware(lines, 0xABCE));
+        Assert.Equal((0, 0), Csv.CountFirmware(lines, 0x1234));
+        Assert.Equal((0, 0), Csv.CountFirmware([], 0xABCD));
     }
 }
 

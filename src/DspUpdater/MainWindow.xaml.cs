@@ -186,6 +186,7 @@ public partial class MainWindow : Window
             _image = img;
             _imageOk = !issues.Any(i => i.IsError);
             _imageStamp = (fi.LastWriteTimeUtc, fi.Length);
+            _tableFileChanged?.Invoke();
             FileContent.Visibility = Visibility.Visible;
             FileName.Text = Path.GetFileName(path);
             FilePath.Text = $"{Path.GetDirectoryName(path)} · {fi.LastWriteTime:MM-dd HH:mm}";
@@ -1174,10 +1175,10 @@ public partial class MainWindow : Window
     private void UpdateStepVisibility() =>
         StepList.Visibility = _stepsShown && !_compact ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>대기 화면 지표: 예상 시간 · 오늘 실적 (결과 화면에서는 첫 칸을 그대로 두고 오늘 실적만)</summary>
+    /// <summary>대기 화면 지표: 예상 시간 · 현재 파일 실적 (결과 화면에서는 첫 칸을 그대로 두고 실적만)</summary>
     private void UpdateMetricsIdleSide()
     {
-        var (ok, fail) = AppLog.Today();
+        var (ok, fail) = _image == null ? (0, 0) : AppLog.CountFirmware(_image.Crc32);
         M2.Text = ok + fail == 0 ? "–" : fail == 0 ? $"성공 {ok}" : $"성공 {ok}, 실패 {fail}";
         if (_lastFailed || _lastOk) return;
         M1Label.Text = "예상 시간";

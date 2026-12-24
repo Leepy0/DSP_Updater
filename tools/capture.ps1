@@ -187,7 +187,11 @@ $twe = $AE::FromHandle($tw)
 $mode = $twe.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)))
 if ($mode) { ClickEl $mode; Start-Sleep 1; ClickEl (Find "전체 기록" $AE::RootElement); Start-Sleep 1 }
 $res = $twe.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)))
-if ($res.Count -ge 2) { ClickEl $res[1]; Start-Sleep 1; ClickEl (Find "전체 결과" $AE::RootElement); Start-Sleep 1 }
+# 콤보 순서: 보기 · 파일 · 결과
+if ($res.Count -ge 3) {
+  ClickEl $res[2]; Start-Sleep 1; ClickEl (Find "전체 결과" $AE::RootElement); Start-Sleep 1; Shot "46-table-current-file"
+  ClickEl $res[1]; Start-Sleep 1; ClickEl (Find "모든 파일" $AE::RootElement); Start-Sleep 1
+}
 Shot "26-table-all"
 if ($tw -ne $p.MainWindowHandle) { [W]::Close($tw) }
 Start-Sleep 1
