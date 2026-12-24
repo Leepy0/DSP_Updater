@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<StepItem> _steps = new();
     private FirmwareImage? _image;
     private bool _imageOk;
+    private bool _reloading;            // 다시 빌드된 파일을 확인하는 중
     private (DateTime Written, long Length) _imageStamp;
     private CancellationTokenSource? _cts;
     private UpdateSession? _session;
@@ -135,7 +136,11 @@ public partial class MainWindow : Window
         _ = RefreshPortsAsync(_settings.Get("Port", ""), preferNew: false);
         _ = RefreshFolderAsync();
         // CCS 빌드 · 탐색기 복사 뒤 돌아오면 목록 갱신
-        Activated += (_, _) => _ = RefreshFolderAsync();
+        Activated += (_, _) =>
+        {
+            _ = RefreshFolderAsync();
+            _ = ReloadIfRebuiltAsync();
+        };
         InitAppUpdate();
         Loaded += (_, _) => StartButton.Focus();
     }
@@ -219,6 +224,40 @@ public partial class MainWindow : Window
                 SetIdle();
             }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 다른 창에서 돌아왔을 때 연 파일이 다시 빌드돼 있으면 새 내용으로 바꾸고 화면에 알림: 시작을 한 번만 눌러도 되게.
+    /// 작업 중이거나 연속 작업 대기 중, 실패 안내가 떠 있을 때는 건드리지 않음 (그때는 시작 직전 확인이 걸러 냄)
+    /// </summary>
+    private async Task ReloadIfRebuiltAsync()
+    {
+        bool Busy() => _running || _countdown || _lastFailed || _holdTimer?.IsEnabled == true;
+        if (_reloading || Busy() || _image is not FirmwareImage old) return;
+        _reloading = true;
+        try
+        {
+            var stamp = _imageStamp;
+            // 네트워크 폴더가 느려도 화면이 멈추지 않게. 빌드가 아직 쓰는 중이면 읽기에 실패하므로 다음에 돌아올 때 다시 봄
+            bool rebuilt = await Task.Run(() =>
+            {
+                var fi = new FileInfo(old.Path);
+                return fi.Exists && (fi.LastWriteTimeUtc, fi.Length) != stamp && fi.Length <= MaxFileBytes
+                       && FirmwareImage.Load(old.Path).Crc32 != old.Crc32;
+            });
+            if (!rebuilt || Busy() || !ReferenceEquals(_image, old) || !LoadImage(old.Path, quiet: false)) return;
+            AddLog(LogLevel.Info, $"다시 빌드된 파일로 바꿈 (CRC32 0x{old.Crc32:X8} → 0x{_image.Crc32:X8})");
+            if (_imageOk && PortBox.SelectedItem != null)
+                SetState(IcoReady, "다시 빌드된 파일 읽음", $"CRC32 0x{old.Crc32:X8} → 0x{_image.Crc32:X8}\n장치 전원 끈 채 케이블 연결, 전원 켜고 업데이트 시작(F5)", null);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or ArgumentException)
+        {
+            // 읽을 수 없으면 그대로 둠: 시작할 때 다시 확인하고 이유를 알림
+        }
+        finally
+        {
+            _reloading = false;
         }
     }
 

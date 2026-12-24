@@ -259,6 +259,27 @@ StartSized 1000 720 'Dark'; Shot "55-dark"; $p.Kill(); Start-Sleep 2
 StartWith "C:\fw\none" ""; Shot "31-folder-missing"
 $p.Kill(); Start-Sleep 2
 
+# 연 파일을 다시 빌드하고 창으로 돌아옴: 새 내용으로 바뀌고, 시작을 한 번만 눌러도 진행
+$env:DSPU_DEMO = '1'
+$re = Join-Path (Split-Path $Out) "rebuilt.out"
+python tools/make_sample_out.py $re 2
+@{ LastFile = $re; Recent = $re; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ConfirmFirstUse = '0'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+  ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+$p = Start-Process $Exe -PassThru
+WaitApp $p
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+$win = $AE::FromHandle($p.MainWindowHandle)
+ClickEl (Find "도움말(H)" $win); Shot "57-menu-help"
+ClickEl (Find "사용법(G)" $AE::RootElement); Start-Sleep 8; Shot "57b-guide-opened"
+Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue
+$n = Start-Process notepad.exe -PassThru; Start-Sleep 3
+python tools/make_sample_out.py $re 3
+$n.Kill(); Start-Sleep 1
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 2; Shot "58-rebuilt-reloaded"
+Key "{F5}"; Start-Sleep 2; Shot "59-rebuilt-started"
+$p.Kill(); Start-Sleep 2
+Remove-Item Env:DSPU_DEMO
+
 # history.csv를 메모장으로 열어 캡처
 $hist = Get-ChildItem "$set" -Recurse -Filter history.csv | Select-Object -First 1
 if ($hist) {

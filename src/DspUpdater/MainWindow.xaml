@@ -122,6 +122,7 @@
                     <MenuItem x:Name="AdvancedMenu" Header="고급 설정(_A)…" Click="OnAdvanced" />
                 </MenuItem>
                 <MenuItem Header="도움말(_H)">
+                    <MenuItem Header="사용법(_G)" Click="OnGuide" ToolTip="그림과 영상으로 보는 사용법, 웹 브라우저로 열림" />
                     <MenuItem Header="프로그램 정보(_A)" InputGestureText="F1" Click="OnAbout" />
                 </MenuItem>
             </Menu>
