@@ -231,6 +231,9 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
     /// <summary>표시용 주의 문구: 지운 뒤 멈춰 장치에 펌웨어가 없음</summary>
     public string? Warning => FlashEmpty ? "장치에 펌웨어 없음, 다시 업데이트 필요" : null;
 
+    /// <summary>업데이트 뒤 바뀐 파라미터 (적용하지 않았으면 null)</summary>
+    public string? ParamText => Csv.ParamNote(Detail);
+
     public string TimeText => At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
     public string ResultText => Result switch { "ok" => "성공", "fail" => "실패", "cancel" => "취소", _ => Result };
     /// <summary>결과 아이콘 (Segoe Fluent Icons): 색은 아이콘에만 쓰고 글자는 기본색</summary>

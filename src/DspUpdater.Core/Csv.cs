@@ -73,6 +73,9 @@ public static class Csv
     /// <summary>내용 칸이 '같은 펌웨어라 지우기와 쓰기 생략'인지. 앞에 속도 낮춤, 뒤에 파라미터 내용이 붙을 수 있음</summary>
     public static bool SkippedWrite(string detail) => detail.Split("; ").Any(s => s == "unchanged");
 
+    /// <summary>내용 칸에서 업데이트 뒤 적용한 파라미터 내용만. 없으면 null (실패는 내용이 이미 실패 이유로 나오므로 뺌)</summary>
+    public static string? ParamNote(string detail) => detail.Split("; ").FirstOrDefault(s => s.StartsWith("파라미터", StringComparison.Ordinal));
+
     /// <summary>
     /// 소요 시간 평균. 대기 시간을 뺀 기록이 있으면 그것만 씀: 옛 기록은 장치 대기 · 확인 창 시간이 섞여 길게 나올 수 있음
     /// </summary>

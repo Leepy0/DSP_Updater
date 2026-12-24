@@ -65,6 +65,7 @@ public partial class MainWindow : Window
     private bool _rewrite;              // 지금(또는 실패한) 작업이 처음부터 다시 쓰기인지: 다시 시도와 연속 작업이 이어받음
     private int _chainCount;            // 연속 작업에서 이어서 성공한 대수
     private string _prevDone = "";      // 연속 작업: 직전 장치 요약 (다음 장치 대기 화면에 계속 표시)
+    private string _prevParams = "";    // 연속 작업: 직전 장치에서 바뀐 파라미터 (같은 화면에 표시, 적용을 안 켰으면 빈 값)
     private bool _countdown;            // 다음 장치 대기까지 3초 세는 중
     private bool _countdownStop;
     private string? _lostPort;          // 쓰던 USB 포트가 사라짐 (다른 포트를 대신 고르지 않음)
@@ -820,18 +821,18 @@ public partial class MainWindow : Window
             });
             bool paramOk = true;
             AgvIdentity? device = r.Agv;
-            string paramNote = "";
+            string paramNote = "", paramLog = "";
             if (preset != null)
             {
                 foreach (StepItem s in _steps) s.Complete();
                 SetState(IcoSync, "업데이트 완료, 파라미터 적용 중", "전원 끄지 말 것, 케이블 빼지 말 것", null);
-                (paramOk, AgvIdentity? edited, paramNote) = await ApplyPreset(_session!.Parameters(), preset);
+                (paramOk, AgvIdentity? edited, paramNote, paramLog) = await ApplyPreset(_session!.Parameters(), preset);
                 device = edited ?? device;
             }
             _settings.Set("LastResult", $"{(paramOk ? "ok" : "fail")}|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
             string sectors = r.ErasedSectors is { Count: > 0 } es ? $"{(rewrite ? "rewrite, " : "")}erased {string.Join("", es)}" : "unchanged";
             AddResult(AppLog.History(port, image.Path, image.Crc32, paramOk ? "ok" : "fail", r.Elapsed.TotalSeconds, Waited(), r.Baud,
-                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramNote.Length > 0 ? $"; {(paramOk ? "" : "params failed: ")}{paramNote}" : ""), device, fileTime));
+                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramLog.Length > 0 ? $"; {(paramOk ? "" : "params failed: ")}{paramLog}" : ""), device, fileTime));
             string fell = r.BaudFellBack
                 ? $"\n{r.RequestedBaud:N0} bps가 안 되어 {r.Baud:N0} bps로 진행"
                 : "";
@@ -856,6 +857,7 @@ public partial class MainWindow : Window
                 _lastOk = true;
                 _chainCount = auto ? _chainCount + 1 : 1;
                 _prevDone = agv;
+                _prevParams = paramNote;
                 Notify(ok: true);
                 chainNext = _autoNext;
             }
@@ -1119,7 +1121,7 @@ public partial class MainWindow : Window
             string mode = _rewrite ? "같은 펌웨어여도 처음부터 다시 쓰기\n" : "";
             if (_autoRun && _prevDone.Length > 0)
                 SetState(IcoPower, $"다음 장치 대기 ({_chainCount + 1}번째)",
-                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 전원 끈 채 케이블 꽂고 전원 켜기\n{mode}{p.Message}", null);
+                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n{(_prevParams.Length > 0 ? _prevParams + "\n" : "")}다음 장치: 전원 끈 채 케이블 꽂고 전원 켜기\n{mode}{p.Message}", null);
             else
                 SetState(IcoSync, "장치 연결 중", mode + p.Message, null);
             return;
@@ -1294,7 +1296,7 @@ public partial class MainWindow : Window
         Bar.IsIndeterminate = false;
         Bar.Value = 0;
         TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
-        SetState(IcoReady, "다음 장치 대기 종료", (_prevDone.Length > 0 ? $"직전 장치 성공: {_prevDone}\n" : "") + "다음 장치에 케이블 꽂고 전원 켠 뒤 업데이트 시작(F5)", null);
+        SetState(IcoReady, "다음 장치 대기 종료", (_prevDone.Length > 0 ? $"직전 장치 성공: {_prevDone}\n{(_prevParams.Length > 0 ? _prevParams + "\n" : "")}" : "") + "다음 장치에 케이블 꽂고 전원 켠 뒤 업데이트 시작(F5)", null);
     }
 
     /// <summary>시작 전 문제 · 파일 오류 등: 무엇 · 해결법을 상태 영역에 (모달 창 없이)</summary>
@@ -1581,7 +1583,7 @@ public partial class MainWindow : Window
             foreach (ResultRow row in LogList.SelectedItems.OfType<ResultRow>().OrderBy(r => _results.IndexOf(r)))
             {
                 if (row.Entry is ResultEntry r)
-                    sb.AppendLine($"{r.TimeText}\t{r.ResultText}\t{r.AgvText}\t{r.FileText}\t0x{r.Crc:X8}");
+                    sb.AppendLine($"{r.TimeText}\t{r.ResultText}\t{r.AgvText}\t{r.FileText}\t0x{r.Crc:X8}{(r.ParamText is string pt ? "\t" + pt : "")}");
                 else
                     sb.AppendLine(row.SeparatorText);
             }
@@ -1641,8 +1643,8 @@ public partial class MainWindow : Window
         _settings.Set("WinMax", WindowState == WindowState.Maximized);
     }
 
-    /// <summary>시연용 가상 장치: EEPROM에 TYPE 181 · ID 3 (DSPU_DEMO_AGV로 변경), 보율만큼 실제 대기</summary>
-    private static SimulatedDevice DemoDevice(LoaderSet loaders, UpdateOptions opt)
+    /// <summary>시연용 가상 장치: EEPROM에 TYPE 181 · ID 3 (DSPU_DEMO_AGV로 변경), 보율만큼 실제 대기. 연속 작업의 다음 장치는 onAfter초 뒤에 전원이 켜짐</summary>
+    private static SimulatedDevice DemoDevice(LoaderSet loaders, UpdateOptions opt, int onAfter)
     {
         var ee = Enumerable.Repeat((ushort)0xFFFF, 256).ToArray();
         ushort[] p = [0, 30, 25, 13, 0, 0, 1, 11, 11, 10, 0, 50, 10, 20, 0, 0, 0, 22, 5, 35, 0, 0, 202, 40, 60, 3, 181, 0, 7, 1,
@@ -1654,7 +1656,9 @@ public partial class MainWindow : Window
         unchecked { for (int i = 1; i < p.Length; i++) sum += (short)p[i]; }
         p[0] = (ushort)sum;
         Array.Copy(p, ee, p.Length);
-        return new SimulatedDevice(loaders.Stage1.Entry, loaders.Kernel.Entry, opt.OscMHz, opt.RomBaud) { Eeprom = ee, PaceWithBaud = true };
+        var dev = new SimulatedDevice(loaders.Stage1.Entry, loaders.Kernel.Entry, opt.OscMHz, opt.RomBaud) { Eeprom = ee, PaceWithBaud = true, NoResponse = onAfter > 0 };
+        if (onAfter > 0) _ = Task.Delay(TimeSpan.FromSeconds(onAfter)).ContinueWith(_ => dev.NoResponse = false, TaskScheduler.Default);
+        return dev;
     }
 
     /// <summary>EEPROM에서 읽은 AGV TYPE·ID 표시. 체크섬 불일치 · 빈 EEPROM은 주의 색</summary>
