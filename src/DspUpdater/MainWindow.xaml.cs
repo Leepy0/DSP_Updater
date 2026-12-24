@@ -848,7 +848,7 @@ public partial class MainWindow : Window
             {
                 // 큰 제목에는 지금 할 일을, 소요 시간은 지표 칸에. CRC · 보율 · 재전송은 상세 로그에
                 ShowResult(true, r.Unchanged ? "이미 같은 펌웨어, 케이블 빼고 전원 다시 켜기" : "완료, 케이블 빼고 전원 다시 켜기",
-                    $"{agv}{fell}{(paramNote.Length > 0 ? "\n" + paramNote : "")}" +
+                    $"{agv}{(rewrite ? "\n모든 섹터를 지우고 처음부터 다시 씀" : "")}{fell}{(paramNote.Length > 0 ? "\n" + paramNote : "")}" +
                     (r.Unchanged ? "\n그래도 다시 쓰려면 도구 › 펌웨어 처음부터 다시 쓰기(Ctrl+F5)" : ""));
                 M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
                 _lastOk = true;
