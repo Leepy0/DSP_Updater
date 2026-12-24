@@ -261,11 +261,14 @@ public sealed class UpdateSession
         Begin(UpdateStage.WaitDevice, "장치 응답 기다리는 중");
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
-        int noise = 0;              // 'A'가 아닌 응답 바이트 수: 장치는 켜졌지만 SCI 부트가 아님
+        int noise = 0;              // ROM 응답이 아닌 데이터를 받은 횟수: 장치는 켜졌지만 SCI 부트가 아님
+        double noiseSince = 0;      // 그 데이터를 처음 받은 시각
         double noiseAt = 0;         // 마지막으로 받은 시각
-        int tries = 0;
+        int silent = 0;             // 연속으로 아무것도 못 받은 횟수
+        bool searched = false;      // 커널 찾기는 한 번만
         bool reported = false;
         var received = new List<byte>();
+        _romSent = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -278,21 +281,44 @@ public sealed class UpdateSession
                 throw new LinkException($"{limit}초 동안 장치 응답 없음",
                     "케이블과 COM 포트 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)") { NoResponse = true };
             }
-            _link.DiscardInput();
-            _link.Write(new[] { (byte)'A' });
-            int b = _link.ReadByte(150);
-            if (b == 'A') break;
-            // ROM이 먼저: 자동 보율 맞춤 중인 ROM에 다른 보율의 프레임을 보내면 엉뚱한 보율로 잡힐 수 있어
-            // 'A'에 답이 없을 때 한 번만 확인
-            if (++tries == 2 && _opt.ReuseKernel && FindKernel(ct)) return true;
-            if (b >= 0)
+            List<byte> got = AskRom(out bool quiet);
+            if (quiet && got.Contains((byte)'A'))
             {
-                if (received.Count < 16) received.Add((byte)b);
-                noise++;
+                if (noise == 0 && got.Count == 1) break;
+                // 응답이 늦게 와서 'A'를 한 번 더 보냈다면 ROM이 그것을 키 바이트로 받아 echo함 → 이 상태로는 1단 로더가 안 들어감
+                if (noise == 0 && got.All(b => b == 'A'))
+                    throw new LinkException("ROM 부트 응답 지연", "장치 전원 껐다 켜고 다시 시도(F5)");
+                // AGV 앱이 보낸 데이터에 우연히 'A'가 있을 수 있음: 부트 테이블 첫 바이트의 echo로 ROM인지 확인
+                _link.Write(new[] { BootKeyLow });
+                if (_link.ReadByte(200) == BootKeyLow)
+                {
+                    _romSent = 1;
+                    break;
+                }
+            }
+            if (got.Count > 0)
+            {
+                silent = 0;
+                received.AddRange(got.Take(16 - received.Count));
+                if (noise++ == 0)
+                {
+                    noiseSince = t;
+                    Log(LogLevel.Info, "AGV 앱 통신으로 보이는 데이터 수신, 업데이트 모드 기다리는 중");
+                }
                 noiseAt = t;
             }
-            else if (_opt.WaitDeviceSeconds == null && t - noiseAt > 3)
-                noise = 0;          // 오래 기다리는 동안 케이블을 옮기며 생긴 잡음이나 이전 장치의 안내가 남지 않게
+            else
+            {
+                // 커널 찾기는 ROM보다 뒤에: 자동 보율 맞춤 중인 ROM에 다른 보율의 프레임을 보내면 엉뚱한 보율로 잡힐 수 있음.
+                // 실행 중 케이블을 감지하는 AGV 앱은 약 1초 뒤 리셋해 ROM으로 가므로 1.5초 조용할 때만
+                if (++silent >= KernelSearchTries && !searched && _opt.ReuseKernel)
+                {
+                    searched = true;
+                    if (FindKernel(ct)) return true;
+                }
+                if (_opt.WaitDeviceSeconds == null && t - noiseAt > 3)
+                    noise = 0;      // 오래 기다리는 동안 케이블을 옮기며 생긴 잡음이나 이전 장치의 안내가 남지 않게
+            }
             if (!reported && t >= 3)
             {
                 reported = true;
@@ -300,19 +326,41 @@ public sealed class UpdateSession
                     ? $"3초 동안 'A'에 응답 없음 ({_opt.RomBaud} bps, 받은 바이트 없음)"
                     : $"3초 동안 'A'에 맞는 응답 없음 ({_opt.RomBaud} bps, 받은 바이트 {Convert.ToHexString(received.ToArray())})");
             }
-            string hint = noise >= 3
+            string hint = noise >= 3 && t - noiseSince >= 3      // 앱이 스스로 업데이트 모드로 가는 시간은 기다려 줌
                 ? "부트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
-                : t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
+                : noise == 0 && t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
                     ? "응답 없으면 케이블 꽂은 채 장치 전원 껐다 켜기"
                     : "장치 응답 기다리는 중";
             Report(0, hint);
         }
-        // 응답이 늦게 와서 'A'를 한 번 더 보냈다면 ROM이 그것을 키 바이트로 받아 echo함 → 이 상태로는 1단 로더가 안 들어감
-        if (_link.ReadByte(30) >= 0)
-            throw new LinkException("ROM 부트 응답 지연", "장치 전원 껐다 켜고 다시 시도(F5)");
         _link.DiscardInput();
         Log(LogLevel.Info, $"ROM 부트로더 응답 ({_opt.RomBaud} bps)");
         return false;
+    }
+
+    /// <summary>부트 테이블 첫 바이트 (키 0x08AA의 하위)</summary>
+    private const byte BootKeyLow = 0xAA;
+
+    /// <summary>응답 없는 'A'(150 ms)가 이만큼 이어지면 커널 찾기</summary>
+    private const int KernelSearchTries = 10;
+
+    /// <summary>ROM인지 확인하며 이미 보내고 echo까지 받은 1단 로더 바이트 수</summary>
+    private int _romSent;
+
+    /// <summary>'A'를 보내고 답을 끊길 때까지 모음. quiet = 답이 끝남 (false면 데이터가 계속 들어오는 중)</summary>
+    private List<byte> AskRom(out bool quiet)
+    {
+        var got = new List<byte>();
+        _link.DiscardInput();
+        _link.Write(new[] { (byte)'A' });
+        int b = _link.ReadByte(150);
+        while (b >= 0 && got.Count < 64)
+        {
+            got.Add((byte)b);
+            b = _link.ReadByte(30);
+        }
+        quiet = b < 0;
+        return got;
     }
 
     /// <summary>앞 작업의 커널이 돌고 있는지 쓰는 보율마다 PING. 없으면 ROM 보율로 되돌리고 false</summary>
@@ -410,14 +458,14 @@ public sealed class UpdateSession
 
         byte[] stream = stage1.ToStream();
         int window = Math.Clamp(_opt.RomEchoWindow, 1, 32);
-        for (int i = 0; i < stream.Length; i++)
+        for (int i = _romSent; i < stream.Length; i++)
         {
             if ((i & 31) == 0)
             {
                 ct.ThrowIfCancellationRequested();
                 Report((double)i / stream.Length, $"로더 보내는 중 {i}/{stream.Length} 바이트");
             }
-            if (i % window == 0) _link.Write(stream.AsSpan(i, Math.Min(window, stream.Length - i)));
+            if ((i - _romSent) % window == 0) _link.Write(stream.AsSpan(i, Math.Min(window, stream.Length - i)));
             int echo = _link.ReadByte(500);
             if (echo != stream[i])
             {

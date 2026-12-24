@@ -318,6 +318,74 @@ public class LinkFaultTests
         Assert.False(s.FlashTouched);
     }
 
+    /// <summary>
+    /// 실행 중인 AGV 앱이 케이블을 감지하고 리셋해 ROM으로 가는 장치: 그동안 앱이 보내던 데이터를 버리고 연결되어야 함.
+    /// 앱 데이터에 'A'가 섞이거나 'A'로 끝나도 ROM으로 착각하지 않고, 그 사이 다른 보율의 PING을 보내지 않아야 함
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("00")]
+    [InlineData("0041")]
+    [InlineData("4100F3")]
+    [InlineData("F34141")]
+    public void AppResetsIntoRom_Updates(string appData)
+    {
+        for (int polls = 1; polls <= 8; polls++)
+        {
+            var (dev, _, img) = Sim.Make(new UpdateOptions());
+            var link = new AppLink(dev, polls, Convert.FromHexString(appData));
+            new UpdateSession(link, TestImages.Loaders(), img, new UpdateOptions { TargetBaud = 460800 }).Run(CancellationToken.None);
+            Assert.False(link.OtherBaudWhileApp);
+            Sim.AssertFlashMatches(dev, img);
+        }
+    }
+
+    /// <summary>앱의 마지막 데이터와 ROM의 echo가 한 번에 들어와도 연결</summary>
+    [Fact]
+    public void AppDataJustBeforeRomEcho_Updates()
+    {
+        var (dev, _, img) = Sim.Make(new UpdateOptions());
+        var link = new AppLink(dev, 2, [0x00, 0xF3]) { TailAfterReset = true };
+        new UpdateSession(link, TestImages.Loaders(), img, new UpdateOptions()).Run(CancellationToken.None);
+        Sim.AssertFlashMatches(dev, img);
+    }
+
+    /// <summary>'A'를 polls번 받을 때까지는 앱 (매번 appData를 보냄), 그 뒤로는 ROM</summary>
+    private sealed class AppLink(ISerialLink dev, int polls, byte[] appData) : ISerialLink
+    {
+        private readonly Queue<byte> _app = new();
+        private int _polls;
+        private bool _tailSent;
+        public bool TailAfterReset { get; init; }
+        public bool OtherBaudWhileApp { get; private set; }
+        public int BaudRate => dev.BaudRate;
+        public void SetBaud(int baud) => dev.SetBaud(baud);
+        public void DiscardInput()
+        {
+            _app.Clear();
+            dev.DiscardInput();
+        }
+        public void Drain() => dev.Drain();
+        public void Write(ReadOnlySpan<byte> data)
+        {
+            if (_polls >= polls)
+            {
+                dev.Write(data);
+                if (!TailAfterReset || _tailSent) return;
+                _tailSent = true;
+            }
+            else
+            {
+                if (dev.BaudRate != 19200) OtherBaudWhileApp = true;
+                if (data.Length != 1 || data[0] != 'A') return;
+                _polls++;
+            }
+            foreach (byte b in appData) _app.Enqueue(b);
+        }
+        public int ReadByte(int timeoutMs) => _app.TryDequeue(out byte b) ? b : _polls >= polls ? dev.ReadByte(timeoutMs) : -1;
+        public void Dispose() => dev.Dispose();
+    }
+
     /// <summary>정한 시간 뒤에 전원이 켜지는 장치</summary>
     private sealed class LateLink(ISerialLink dev, TimeSpan delay) : ISerialLink
     {

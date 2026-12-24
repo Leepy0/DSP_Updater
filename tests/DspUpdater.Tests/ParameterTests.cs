@@ -278,7 +278,7 @@ public class ParameterTests
         a.Write(w, ParamTable.Plan(w, new Dictionary<int, short> { [1] = 35 }).Words);
 
         int ms = VirtualMs(dev, () => Assert.Equal(second, Open(second).CurrentBaud));
-        Assert.True(ms < 1500, $"{ms} ms");     // 1단 로더를 다시 보내면 1초를 훨씬 넘음
+        Assert.True(ms < 2700, $"{ms} ms");     // 커널 찾기 전 1.5초 대기 포함. 1단 로더를 다시 보내면 1초를 훨씬 더 넘음
         ParameterSession b = Open(second).Parameters();
         Assert.True(b.CanWrite);
         ushort[] w2 = b.Read();
