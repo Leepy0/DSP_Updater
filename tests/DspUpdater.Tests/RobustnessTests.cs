@@ -110,6 +110,17 @@ public class TargetCheckTests
     }
 
     [Fact]
+    public void Elapsed_ExcludesConfirmTime()
+    {
+        var (_, s, _) = Sim.Make(new UpdateOptions());
+        s.ConfirmTarget = _ => { Thread.Sleep(1500); return true; };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = s.Run(CancellationToken.None);
+        Assert.True(s.ExcludedWait.TotalSeconds >= 1.4, $"제외 {s.ExcludedWait}");
+        Assert.True(r.Elapsed <= sw.Elapsed - s.ExcludedWait, $"소요 {r.Elapsed}, 전체 {sw.Elapsed}");
+    }
+
+    [Fact]
     public void Reason_Rules()
     {
         var ok = new AgvIdentity(181, 3, ChecksumOk: true, Blank: false);
@@ -246,12 +257,14 @@ public class LinkFaultTests
         }
     }
 
-    [Fact]
-    public void NoWaitLimit_LateDevice_Updates_AndElapsedExcludesWait()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(60)]
+    public void LateDevice_Updates_AndElapsedExcludesWait(int? limit)
     {
         var (dev, _, img) = Sim.Make(new UpdateOptions());
         var link = new LateLink(dev, TimeSpan.FromSeconds(2));
-        var s = new UpdateSession(link, TestImages.Loaders(), img, new UpdateOptions { WaitDeviceSeconds = null });
+        var s = new UpdateSession(link, TestImages.Loaders(), img, new UpdateOptions { WaitDeviceSeconds = limit });
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var r = s.Run(CancellationToken.None);
         Assert.True(s.ExcludedWait.TotalSeconds >= 1.9, $"대기 {s.ExcludedWait}");
@@ -614,6 +627,14 @@ public class CsvTests
     public void Field_QuotesAndDefusesFormulas()
     {
         Assert.Equal("a", Csv.Field("a"));
+        Assert.Null(Csv.AverageSeconds([]));
+        Assert.Equal(20, Csv.AverageSeconds([(10, false), (30, false)]));
+        Assert.Equal(11, Csv.AverageSeconds([(10, true), (12, true), (60, false)]));     // 대기가 섞인 옛 기록은 뺌
+        Assert.True(Csv.SkippedWrite("unchanged"));
+        Assert.True(Csv.SkippedWrite("fallback from 460800; unchanged; 파라미터 2개 저장함"));
+        Assert.False(Csv.SkippedWrite("erased AB"));
+        Assert.False(Csv.SkippedWrite("rewrite, erased ABCD; 파라미터는 이미 정한 값과 같음"));
+        Assert.False(Csv.SkippedWrite(""));
         Assert.Equal("\"a,b\"", Csv.Field("a,b"));
         Assert.Equal("'=cmd()", Csv.Field("=cmd()"));
         Assert.Equal("\"'=1,2\"", Csv.Field("=1,2"));

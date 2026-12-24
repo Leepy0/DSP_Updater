@@ -70,6 +70,18 @@ public static class Csv
         return (ok, fail);
     }
 
+    /// <summary>내용 칸이 '같은 펌웨어라 지우기와 쓰기 생략'인지. 앞에 속도 낮춤, 뒤에 파라미터 내용이 붙을 수 있음</summary>
+    public static bool SkippedWrite(string detail) => detail.Split("; ").Any(s => s == "unchanged");
+
+    /// <summary>
+    /// 소요 시간 평균. 대기 시간을 뺀 기록이 있으면 그것만 씀: 옛 기록은 장치 대기 · 확인 창 시간이 섞여 길게 나올 수 있음
+    /// </summary>
+    public static double? AverageSeconds(IReadOnlyCollection<(double Seconds, bool WaitExcluded)> items)
+    {
+        var clean = items.Where(i => i.WaitExcluded).ToList();
+        return items.Count == 0 ? null : (clean.Count > 0 ? clean : items).Average(i => i.Seconds);
+    }
+
     /// <summary>기록의 CRC32 칸 (0x1234ABCD). 읽을 수 없으면 null</summary>
     public static uint? ParseCrc(string s) =>
         uint.TryParse(s.Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint v) ? v : null;

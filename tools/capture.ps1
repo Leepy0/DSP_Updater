@@ -122,6 +122,18 @@ Key "{F5}"
 for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done2 after $i s"; break } }
 Start-Sleep 2
 Shot "24-firmware-changed-separator"
+# 최근 · 평균 소요 시간 확인용 기록 추가 (방금 끝난 기록을 본떠서). 건너뛴 기록과 실패는 평균에 들어가면 안 됨
+$csv = "$set\logs\history.csv"
+$base = (Get-Content $csv -Encoding utf8)[-1] -split ','
+function AddHistory([int]$minutesAgo, [string]$id, [string]$seconds, [string]$detail = 'erased ABCD', [string]$res = 'ok') {
+  $c = $base.Clone()
+  $c[0] = (Get-Date).AddMinutes(-$minutesAgo).ToString('yyyy-MM-dd HH:mm:ss')
+  $c[4] = $res; $c[5] = $seconds; $c[7] = $detail; $c[9] = $id
+  Add-Content $csv ($c -join ',') -Encoding utf8
+}
+AddHistory 50 '12' '30.0'; AddHistory 40 '12' '40.0'; AddHistory 30 '12' '3.0' 'unchanged'
+AddHistory 28 '13' '26.4'; AddHistory 26 '13' '27.6'; AddHistory 24 '13' '2.8' 'unchanged'
+AddHistory 20 '14' '9.0' 'Program: timeout' 'fail'; AddHistory 18 '14' '41.2'
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^t"; Start-Sleep 2; Shot "25-table-per-agv"
 $tw = [W]::GetForegroundWindow()
 $twe = $AE::FromHandle($tw)
@@ -134,8 +146,15 @@ if ($res.Count -ge 3) {
   ClickEl $res[1]; Start-Sleep 1; ClickEl (Find "모든 파일" $AE::RootElement); Start-Sleep 1
 }
 Shot "26-table-all"
+if ($mode) { ClickEl $mode; Start-Sleep 1; ClickEl (Find "AGV별 최신" $AE::RootElement); Start-Sleep 1; Shot "47-table-per-agv-all-files" }
 if ($tw -ne $p.MainWindowHandle) { [W]::Close($tw) }
 Start-Sleep 1
+$p.Kill()
+Start-Sleep 2
+# 다시 켜면 예상 시간이 같은 파일 기록의 평균
+$p = Start-Process $Exe -PassThru
+WaitApp $p
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Shot "48-estimate-average"
 $p.Kill()
 Remove-Item Env:DSPU_DEMO
 Remove-Item Env:DSPU_DEMO_AGV -ErrorAction SilentlyContinue

@@ -112,8 +112,7 @@ public sealed class UpdateSession
     public int CurrentBaud => _link.BaudRate;
 
     /// <summary>
-    /// 소요 시간에서 뺄 장치 대기 시간. 제한 없이 기다렸을 때만 셈
-    /// (장치 사이 이동 시간이 몇 분씩 기록에 섞이지 않게)
+    /// 소요 시간에서 뺄 시간: 장치 응답 대기와 지우기 전 확인 창. 사람이 움직이는 시간이라 예상 시간 · 평균과 비교할 수 없음
     /// </summary>
     public TimeSpan ExcludedWait { get; private set; }
 
@@ -161,7 +160,7 @@ public sealed class UpdateSession
     {
         double lspclk = F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1e6;
         bool running = WaitDevice(ct);
-        if (_opt.WaitDeviceSeconds == null) ExcludedWait = _sw.Elapsed;
+        ExcludedWait = _sw.Elapsed;
         if (running)
         {
             JoinKernel(lspclk, ct);
@@ -186,7 +185,10 @@ public sealed class UpdateSession
         try
         {
             ConnectKernel(ct);
-            if (ConfirmTarget != null && !ConfirmTarget(Agv))
+            TimeSpan askedAt = _sw.Elapsed;
+            bool go = ConfirmTarget == null || ConfirmTarget(Agv);
+            ExcludedWait += _sw.Elapsed - askedAt;
+            if (!go)
             {
                 Log(LogLevel.Warn, "지우기 전 확인에서 중단, 장치 변경 없음");
                 throw new OperationCanceledException("지우기 전 확인에서 중단");
@@ -804,11 +806,14 @@ public sealed class UpdateSession
 
     // ───────────── 진행률 ─────────────
 
+    /// <summary>섹터 하나 지우는 시간 (실보드 측정값, 2026-12-24)</summary>
+    private const double EraseSecondsPerSector = 1.15;
+
     private void Estimate(int programWords, int sectorCount)
     {
         EstimateConnect();
         double baud = Math.Max(_opt.SafeBaud, _opt.TargetBaud);
-        _weights[UpdateStage.Erase] = sectorCount * 2.0 + 0.2;
+        _weights[UpdateStage.Erase] = sectorCount * EraseSecondsPerSector + 0.2;
         _weights[UpdateStage.Program] = Math.Max(programWords * 2 * 10.0 / baud, programWords * 50e-6) + 0.2;   // 받으면서 씀: 느린 쪽이 시간을 정함
         _weights[UpdateStage.Verify] = 0.5;
         _weights[UpdateStage.Finalize] = 0.1;

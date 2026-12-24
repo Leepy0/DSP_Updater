@@ -22,12 +22,14 @@ public partial class MainWindow
     private Window? _tableWindow;
     private Action? _tableFileChanged;   // 표를 열어 둔 채 메인 화면의 파일이 바뀌면 다시 거름
 
-    /// <summary>표 한 줄. 정렬은 DateTime · int 값으로, 표시는 열 형식으로</summary>
+    /// <summary>표 한 줄. 정렬은 DateTime · 숫자 값으로, 표시는 열 형식으로. Seconds는 전체 기록이면 그 기록, AGV별이면 가장 최근에 쓴 기록</summary>
     public sealed record ResultTableRow(DateTime At, string Result, int? AgvType, int? AgvId, string File, DateTime? FileTime,
-                                        string Crc, string Path, int Count, string Match = "", string Detail = "")
+                                        double? Seconds, double? AvgSeconds = null, string Match = "", string Detail = "")
     {
         public string AtText => At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         public string FileTimeText => FileTime?.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
+        public string SecondsText => Seconds?.ToString("0.0", CultureInfo.InvariantCulture) ?? "";
+        public string AvgSecondsText => AvgSeconds?.ToString("0.0", CultureInfo.InvariantCulture) ?? "";
     }
 
     private void OnShowTable(object sender, RoutedEventArgs e)
@@ -139,7 +141,7 @@ public partial class MainWindow
         centeredHeader.SetValue(UIElement.RenderTransformProperty, new TranslateTransform(6.5, 0));
         var centeredTemplate = new DataTemplate { VisualTree = centeredHeader };
 
-        DataGridTextColumn Col(string header, string path, string? sort = null, double width = double.NaN, bool left = false, bool code = false)
+        DataGridTextColumn Col(string header, string path, string? sort = null, double width = double.NaN, bool left = false)
         {
             var c = new DataGridTextColumn
             {
@@ -152,7 +154,6 @@ public partial class MainWindow
             st.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
             st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
             st.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(8, 0, 8, 0)));
-            if (code) st.Setters.Add(new Setter(TextBlock.FontFamilyProperty, grid.FindResource("CodeFont")));
             c.ElementStyle = st;
             // 파일 이름만 왼쪽, 나머지는 제목과 값 모두 가운데
             if (!left)
@@ -169,24 +170,28 @@ public partial class MainWindow
         string? sortPath = null;
         System.ComponentModel.ListSortDirection? sortDir = null;
         string ViewKey(bool perAgv) => perAgv ? "TableAgv" : "TableAll";
-        // 보기별 열 너비 · 순서 · 정렬을 저장하고 다시 열 때 복원
+        // 보기별 열 너비 · 순서 · 정렬을 저장하고 다시 열 때 복원. 남는 폭을 채우는 열은 비율(*)로: 숨긴 열이 다시 나와도 창을 넘지 않게
         void SaveColumns()
         {
             if (shownPerAgv is not bool pv) return;
             _settings.Set(ViewKey(pv) + "Cols", string.Join("|", grid.Columns.Select(c =>
-                $"{c.SortMemberPath}:{c.ActualWidth.ToString("0", CultureInfo.InvariantCulture)}:{c.DisplayIndex}")));
+                $"{c.SortMemberPath}:{WidthText(c.Width)}:{c.DisplayIndex}")));
             _settings.Set(ViewKey(pv) + "Sort", sortPath != null && sortDir != null ? $"{sortPath}:{sortDir}" : "");
         }
+        static string WidthText(DataGridLength l) =>
+            l.IsStar ? l.Value.ToString("0.###", CultureInfo.InvariantCulture) + "*" : l.DisplayValue.ToString("0", CultureInfo.InvariantCulture);
         void RestoreColumns(bool perAgv)
         {
-            foreach (string part in _settings.Get(ViewKey(perAgv) + "Cols", "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            var saved = _settings.Get(ViewKey(perAgv) + "Cols", "").Split('|', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split(':')).ToList();
+            // 열 구성이 다른 버전에서 저장한 값은 순서가 뒤섞이므로 쓰지 않음
+            if (!saved.Select(f => f[0]).ToHashSet().SetEquals(grid.Columns.Select(c => c.SortMemberPath))) saved.Clear();
+            foreach (string[] f in saved)
             {
-                string[] f = part.Split(':');
                 if (f.Length != 3) continue;
-                DataGridColumn? c = grid.Columns.FirstOrDefault(x => x.SortMemberPath == f[0]);
-                if (c == null) continue;
-                if (double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double wd) && wd >= 32 && wd <= 2000)
-                    c.Width = new DataGridLength(wd);
+                DataGridColumn c = grid.Columns.First(x => x.SortMemberPath == f[0]);
+                bool star = f[1].EndsWith('*');
+                if (double.TryParse(f[1].TrimEnd('*'), NumberStyles.Float, CultureInfo.InvariantCulture, out double wd) && wd <= 2000 && (star ? wd > 0 : wd >= 32))
+                    c.Width = new DataGridLength(wd, star ? DataGridLengthUnitType.Star : DataGridLengthUnitType.Pixel);
                 if (int.TryParse(f[2], out int di) && di >= 0 && di < grid.Columns.Count) c.DisplayIndex = di;
             }
             string[] so = _settings.Get(ViewKey(perAgv) + "Sort", "").Split(':');
@@ -216,17 +221,17 @@ public partial class MainWindow
         {
             SaveColumns();
             grid.Columns.Clear();
-            // 960 폭 창에 가로 스크롤 없이 들어가게: CRC만 고정폭 글꼴
+            // 960 폭 창에 가로 스크롤 없이 들어가게
             if (perAgv)
             {
                 grid.Columns.Add(Col("TYPE", "AgvType", width: 80));
                 grid.Columns.Add(Col("ID", "AgvId", width: 64));
                 grid.Columns.Add(Col("최근 .out 파일", "File", left: true));
-                grid.Columns.Add(Col("CRC32", "Crc", width: 120, code: true));
                 grid.Columns.Add(Col("현재 파일과", "Match", width: 120));
                 grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 140));
                 grid.Columns.Add(Col("결과", "Result", width: 64));
-                grid.Columns.Add(Col("횟수", "Count", width: 64));
+                grid.Columns.Add(Col("최근 소요(초)", "SecondsText", "Seconds", 112));
+                grid.Columns.Add(Col("평균 소요(초)", "AvgSecondsText", "AvgSeconds", 112));
             }
             else
             {
@@ -235,8 +240,8 @@ public partial class MainWindow
                 grid.Columns.Add(Col("TYPE", "AgvType", width: 80));
                 grid.Columns.Add(Col("ID", "AgvId", width: 64));
                 grid.Columns.Add(Col(".out 파일", "File", left: true));
-                grid.Columns.Add(Col("CRC32", "Crc", width: 120, code: true));
                 grid.Columns.Add(Col("내용", "Detail"));
+                grid.Columns.Add(Col("소요(초)", "SecondsText", "Seconds", 88));
                 grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 120));
             }
             shownPerAgv = perAgv;
@@ -297,17 +302,26 @@ public partial class MainWindow
                     .Select(g =>
                     {
                         ResultEntry last = g.MaxBy(r => r.At)!;
-                        return ToRow(last, g.Count());
+                        // 최근값과 평균 모두 실제로 쓴 기록만: 건너뛴 기록이 섞이면 짧게 보임
+                        var wrote = g.Where(r => r.WriteSeconds != null).OrderBy(r => r.At).ToList();
+                        return ToRow(last) with
+                        {
+                            Seconds = wrote.LastOrDefault()?.WriteSeconds,
+                            AvgSeconds = Csv.AverageSeconds(wrote.Select(r => (r.WriteSeconds!.Value, r.WaitExcluded)).ToList()),
+                        };
                     })
                     .OrderBy(r => r.AgvType).ThenBy(r => r.AgvId).ToList();
             }
             else
             {
-                rows = inRange.OrderByDescending(r => r.At).Select(r => ToRow(r, 1)).ToList();
+                rows = inRange.OrderByDescending(r => r.At).Select(ToRow).ToList();
             }
             if (q.Length > 0)
                 rows = rows.Where(r => $"TYPE {r.AgvType} ID {r.AgvId} {r.AgvType} {r.AgvId} {r.File}".Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
             if (shownPerAgv != perAgv) Columns(perAgv);
+            // 현재 파일만 볼 때는 모두 '같음'이라 숨김
+            if (grid.Columns.FirstOrDefault(c => c.SortMemberPath == "Match") is DataGridColumn match)
+                match.Visibility = crc == null && _image != null ? Visibility.Visible : Visibility.Collapsed;
             grid.ItemsSource = rows;
             ApplySort();
             count.Text = perAgv
@@ -316,8 +330,8 @@ public partial class MainWindow
             if (crc != null && !all.Any(r => r.Crc == crc)) count.Text = "현재 파일 기록 없음, 이전 기록은 '모든 파일' 선택";
         }
 
-        ResultTableRow ToRow(ResultEntry r, int n) =>
-            new(r.At, r.ResultText, r.AgvType, r.AgvId, System.IO.Path.GetFileName(r.File), r.FileTime, $"0x{r.Crc:X8}", r.File, n,
+        ResultTableRow ToRow(ResultEntry r) =>
+            new(r.At, r.ResultText, r.AgvType, r.AgvId, System.IO.Path.GetFileName(r.File), r.FileTime, r.Seconds, null,
                 _image == null || r.Crc == 0 ? "" : r.Crc == _image.Crc32 ? "같음" : "다름",
                 FriendlyDetail(r));
 
@@ -392,7 +406,7 @@ public partial class MainWindow
             Title = "결과 기록 CSV로 저장", Filter = "CSV (*.csv)|*.csv", FileName = $"DspUpdater-기록-{DateTime.Now:yyyyMMdd-HHmm}.csv",
         };
         if (dlg.ShowDialog(owner) != true) return;
-        var cols = grid.Columns.OrderBy(c => c.DisplayIndex).OfType<DataGridTextColumn>().ToList();
+        var cols = grid.Columns.Where(c => c.Visibility == Visibility.Visible).OrderBy(c => c.DisplayIndex).OfType<DataGridTextColumn>().ToList();
         var sb = new StringBuilder();
         sb.AppendLine(string.Join(",", cols.Select(c => Csv.Field(c.Header?.ToString() ?? ""))));
         foreach (ResultTableRow r in grid.Items.Cast<ResultTableRow>())
@@ -412,7 +426,7 @@ public partial class MainWindow
     /// <summary>보이는 열 순서대로 탭 구분 텍스트 복사 (엑셀 붙여넣기용)</summary>
     private void CopyTable(DataGrid grid, IReadOnlyList<ResultTableRow> rows)
     {
-        var cols = grid.Columns.OrderBy(c => c.DisplayIndex).OfType<DataGridTextColumn>().ToList();
+        var cols = grid.Columns.Where(c => c.Visibility == Visibility.Visible).OrderBy(c => c.DisplayIndex).OfType<DataGridTextColumn>().ToList();
         var sb = new StringBuilder();
         sb.AppendLine(string.Join("\t", cols.Select(c => c.Header)));
         IEnumerable<ResultTableRow> view = grid.Items.Cast<ResultTableRow>();

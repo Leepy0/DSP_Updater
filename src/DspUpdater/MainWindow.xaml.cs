@@ -803,6 +803,7 @@ public partial class MainWindow : Window
         bool chainNext = false;
         ISerialLink? link = null;       // 파라미터 적용이 이어서 쓰므로 끝날 때 닫음
         var sw = Stopwatch.StartNew();
+        double Waited() => (_session?.ExcludedWait ?? TimeSpan.Zero).TotalSeconds;
         double WorkSeconds() => (sw.Elapsed - (_session?.ExcludedWait ?? TimeSpan.Zero)).TotalSeconds;
         try
         {
@@ -829,7 +830,7 @@ public partial class MainWindow : Window
             }
             _settings.Set("LastResult", $"{(paramOk ? "ok" : "fail")}|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
             string sectors = r.ErasedSectors is { Count: > 0 } es ? $"{(rewrite ? "rewrite, " : "")}erased {string.Join("", es)}" : "unchanged";
-            AddResult(AppLog.History(port, image.Path, image.Crc32, paramOk ? "ok" : "fail", r.Elapsed.TotalSeconds, r.Baud,
+            AddResult(AppLog.History(port, image.Path, image.Crc32, paramOk ? "ok" : "fail", r.Elapsed.TotalSeconds, Waited(), r.Baud,
                 (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramNote.Length > 0 ? $"; {(paramOk ? "" : "params failed: ")}{paramNote}" : ""), device, fileTime));
             string fell = r.BaudFellBack
                 ? $"\n{r.RequestedBaud:N0} bps가 안 되어 {r.Baud:N0} bps로 진행"
@@ -871,7 +872,7 @@ public partial class MainWindow : Window
             {
                 bool touched = _session?.FlashTouched == true;
                 AddLog(LogLevel.Warn, _closeAfterRun ? "창을 닫아 중단" : "사용자가 취소");
-                AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", WorkSeconds(), _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
+                AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
                 ShowResult(false, touched ? "취소됨, 장치에 펌웨어 없음" : "취소됨, 장치 변경 없음", touched
                     ? "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"
                     : "");
@@ -897,7 +898,7 @@ public partial class MainWindow : Window
             else
             {
                 var (what, fix) = Explain(ex, port, opened, touched);
-                AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", WorkSeconds(), _session?.CurrentBaud ?? 0,
+                AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0,
                                $"{(touched ? AppLog.FlashErased + "; " : "")}{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
                 _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
                 string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
@@ -1190,7 +1191,9 @@ public partial class MainWindow : Window
         if (_image == null || !_imageOk) return "–";
         try
         {
-            double sec = new UpdateSession(new NullLink(), Loaders.Load(_useExternalLoaders == true), _image, Options()).EstimateSeconds();
+            // 같은 펌웨어를 같은 속도로 쓴 기록이 있으면 그 평균, 없으면 계산값
+            double sec = AppLog.AverageWriteSeconds(_image.Crc32, Options().TargetBaud)
+                         ?? new UpdateSession(new NullLink(), Loaders.Load(_useExternalLoaders == true), _image, Options()).EstimateSeconds();
             return $"약 {Math.Ceiling(sec):0}초";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)

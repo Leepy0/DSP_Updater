@@ -40,10 +40,10 @@ public static class AppLog
     /// <summary>detail 열 머리: 플래시를 지운 뒤 멈춤 (장치에 펌웨어 없음)</summary>
     public const string FlashErased = "flash erased";
 
-    private const string HistoryHeader = "time,port,file,crc32,result,seconds,baud,detail,agv_type,agv_id,eeprom,file_time";
+    private const string HistoryHeader = "time,port,file,crc32,result,seconds,baud,detail,agv_type,agv_id,eeprom,file_time,wait";
 
-    /// <summary>시각, 포트, 파일, CRC32, 결과(ok/fail/cancel), 초, bps, 내용, AGV TYPE·ID, EEPROM 상태(ok/checksum/blank/none), .out 파일 시각</summary>
-    public static ResultEntry History(string port, string file, uint crc, string result, double seconds, int baud, string detail,
+    /// <summary>시각, 포트, 파일, CRC32, 결과(ok/fail/cancel), 초, bps, 내용, AGV TYPE·ID, EEPROM 상태(ok/checksum/blank/none), .out 파일 시각, 초에서 뺀 대기 시간(장치 응답 · 확인 창). 옛 기록은 마지막 칸이 없음</summary>
+    public static ResultEntry History(string port, string file, uint crc, string result, double seconds, double wait, int baud, string detail,
                                       AgvIdentity? agv = null, DateTime? fileTime = null)
     {
         UpgradeHeader();
@@ -56,11 +56,12 @@ public static class AppLog
             seconds.ToString("0.0", CultureInfo.InvariantCulture), baud.ToString(CultureInfo.InvariantCulture), CsvField(detail),
             agv == null || agv.Blank ? "" : agv.Type.ToString(CultureInfo.InvariantCulture),
             agv == null || agv.Blank ? "" : agv.Id.ToString(CultureInfo.InvariantCulture), ee,
-            fileTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "");
+            fileTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            wait.ToString("0.0", CultureInfo.InvariantCulture));
         Append(HistoryPath, line + Environment.NewLine);
         return new ResultEntry(now, result, file, fileTime, crc,
             agv == null || agv.Blank ? null : agv.Type, agv == null || agv.Blank ? null : agv.Id, ee,
-            detail.StartsWith(FlashErased, StringComparison.Ordinal), detail);
+            detail.StartsWith(FlashErased, StringComparison.Ordinal), detail, seconds, baud, WaitExcluded: true);
     }
 
     /// <summary>최근 결과 (오래된 것부터). 재실행 때 메인 기록에 다시 표시</summary>
@@ -74,7 +75,7 @@ public static class AppLog
             string[] head = Csv.Split(lines[0].TrimStart('\uFEFF'));
             int Col(string n) => Array.IndexOf(head, n);
             int cTime = Col("time"), cFile = Col("file"), cCrc = Col("crc32"), cRes = Col("result"),
-                cType = Col("agv_type"), cId = Col("agv_id"), cEe = Col("eeprom"), cFt = Col("file_time"), cDetail = Col("detail");
+                cType = Col("agv_type"), cId = Col("agv_id"), cEe = Col("eeprom"), cFt = Col("file_time"), cDetail = Col("detail"), cSec = Col("seconds"), cBaud = Col("baud"), cWait = Col("wait");
             var list = new List<ResultEntry>();
             foreach (string l in lines.Skip(Math.Max(1, lines.Count - max)))
             {
@@ -85,8 +86,10 @@ public static class AppLog
                 uint crc = Csv.ParseCrc(At(cCrc)) ?? 0;
                 int? type = int.TryParse(At(cType), out int tv) ? tv : null;
                 int? id = int.TryParse(At(cId), out int iv) ? iv : null;
+                double? sec = double.TryParse(At(cSec), NumberStyles.Float, CultureInfo.InvariantCulture, out double sv) ? sv : null;
                 list.Add(new ResultEntry(t, At(cRes), At(cFile).TrimStart('\''), ft, crc, type, id, cEe < 0 ? "none" : At(cEe),
-                    At(cDetail).StartsWith(FlashErased, StringComparison.Ordinal), At(cDetail)));
+                    At(cDetail).StartsWith(FlashErased, StringComparison.Ordinal), At(cDetail), sec,
+                    int.TryParse(At(cBaud), out int bv) ? bv : 0, At(cWait).Length > 0));
             }
             return list;
         }
@@ -145,6 +148,16 @@ public static class AppLog
             return (0, 0);
         }
     }
+
+    /// <summary>
+    /// 이 펌웨어를 이 통신 속도로 쓴 평균 시간(초), 기록이 없으면 null. 예상 시간에 쓰므로 대기 시간이 섞인 옛 기록과
+    /// 속도를 낮춰 다시 연결한 기록은 뺌
+    /// </summary>
+    public static double? AverageWriteSeconds(uint crc, int baud) =>
+        Recent(int.MaxValue)
+            .Where(r => r.Crc == crc && r.Baud == baud && r.WaitExcluded && r.WriteSeconds != null
+                        && !r.Detail.StartsWith("fallback from ", StringComparison.Ordinal))
+            .Average(r => r.WriteSeconds);
 
     /// <summary>옛 history.csv(열이 적음)는 머리줄만 새 열 목록으로 바꿈. 열은 끝에만 추가되므로 기존 줄은 그대로 읽힘</summary>
     private static void UpgradeHeader()
@@ -209,8 +222,12 @@ public static class AppLog
 
 /// <summary>업데이트 결과 한 줄 (메인 기록 · history.csv)</summary>
 public sealed record ResultEntry(DateTime At, string Result, string File, DateTime? FileTime, uint Crc, int? AgvType, int? AgvId, string Eeprom,
-                                 bool FlashEmpty = false, string Detail = "")
+                                 bool FlashEmpty = false, string Detail = "", double? Seconds = null,
+                                 int Baud = 0, bool WaitExcluded = false)
 {
+    /// <summary>업데이트에 걸린 시간으로 볼 수 있는 값: 성공했고 실제로 쓴 기록만 (같은 펌웨어라 건너뛴 기록은 몇 초 만에 끝남)</summary>
+    public double? WriteSeconds => Result == "ok" && !Csv.SkippedWrite(Detail) ? Seconds : null;
+
     /// <summary>표시용 주의 문구: 지운 뒤 멈춰 장치에 펌웨어가 없음</summary>
     public string? Warning => FlashEmpty ? "장치에 펌웨어 없음, 다시 업데이트 필요" : null;
 
