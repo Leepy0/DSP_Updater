@@ -44,7 +44,7 @@ try {
   # 1) 새 버전 안내 (밝은 · 어두운 테마)
   StartApp 'Dark'; $about = OpenAbout; Shot "51-update-available-dark"
   StartApp 'Light'; $about = OpenAbout; Shot "50-update-available"
-  Check (WaitIn $about "필수" 5) "건너뛴 버전의 필수 안내 표시"
+  Check ([bool]((Texts $about) -match '^필수 ')) "건너뛴 버전의 필수 안내 표시"
 
   # 2) 파일 서버가 막힘: 이유가 보이고 프로그램은 그대로
   Add-Content $hosts "`n127.0.0.1 release-assets.githubusercontent.com`n127.0.0.1 objects.githubusercontent.com"

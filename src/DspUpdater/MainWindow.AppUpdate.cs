@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using DspUpdater.Core;
 using Microsoft.Win32;
@@ -477,29 +478,25 @@ public partial class MainWindow
         : _settings.Get(LastCheckKey, "") is { Length: > 0 } last ? $"마지막 확인 {last}"
         : "확인한 적 없음";
 
-    /// <summary>'필수' 줄은 경고색 상자에 크고 굵게, 나머지는 간격을 두고 아래에 작게</summary>
+    /// <summary>'필수' 줄은 앞의 '필수' 글자만 색과 굵기로 구분하고, 나머지와 간격을 둠. 글자 크기는 모두 같음</summary>
     private static ScrollViewer NotesView(string notes)
     {
         var (required, other) = ReleaseNotes.Split(notes);
         var panel = new StackPanel();
-        if (required.Count > 0)
+        foreach (string line in required)
         {
-            var body = new StackPanel();
-            var head = new TextBlock { Text = "필수", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
-            head.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
-            body.Children.Add(head);
-            foreach (string line in required)
-                body.Children.Add(new TextBlock { Text = line, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
-            var box = new Border { Child = body, Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(4, 0, 0, 0) };
-            box.SetResourceReference(Border.BackgroundProperty, "SystemFillColorCautionBackgroundBrush");
-            box.SetResourceReference(Border.BorderBrushProperty, "SystemFillColorCautionBrush");
-            panel.Children.Add(box);
+            var mark = new Run("필수") { FontWeight = FontWeights.SemiBold };
+            mark.SetResourceReference(TextElement.ForegroundProperty, "SystemFillColorCautionBrush");
+            var t = new TextBlock { FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+            t.Inlines.Add(mark);
+            t.Inlines.Add(new Run("  " + line));
+            panel.Children.Add(t);
         }
         if (other.Count > 0)
             panel.Children.Add(new TextBlock
             {
                 Text = string.Join("\n", other), FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, required.Count > 0 ? 16 : 0, 0, 0),
+                Margin = new Thickness(0, required.Count > 0 ? 12 : 0, 0, 0),
             });
         return new ScrollViewer { Content = panel, MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 4, 0, 12) };
     }
