@@ -113,6 +113,19 @@ jobs:
           fi
           { echo "ver=$VER"; echo "channel=$CH"; echo "exe=$EXE"; } >> "$GITHUB_OUTPUT"
 
+      # 프로그램에 표시할 짧은 노트. 릴리스 페이지의 상세 내용(커밋 메시지)과 따로 씀
+      - name: 프로그램 표시용 노트
+        env:
+          VER: ${{ steps.ver.outputs.ver }}
+          CH: ${{ steps.ver.outputs.channel }}
+        run: |
+          if tools/app-notes.sh "$VER" > "$RUNNER_TEMP/app-notes.txt" 2> "$RUNNER_TEMP/app-notes.err"; then
+            cat "$RUNNER_TEMP/app-notes.txt"; exit 0
+          fi
+          MSG=$(cat "$RUNNER_TEMP/app-notes.err")
+          if [ "$CH" = "release" ]; then echo "::error::$MSG"; exit 1; fi
+          echo "::warning::$MSG"
+
       # firmware/bin(exe에 포함되는 로더 · 커널)이 지금 원본으로 빌드된 것인지 확인
       - name: 로더 · 커널 원본 일치
         env:
@@ -147,7 +160,7 @@ jobs:
           cp publish/DspUpdater.exe "out/$EXE"
           cd out && sha256sum "$EXE" > "$EXE.sha256" && ls -la
 
-      # 정식 배포 1) 이전 태그 이후 커밋 메시지로 변경 내용
+      # 정식 배포 1) 이전 태그 이후 커밋 메시지로 릴리스 페이지의 상세 내용
       - name: 변경 내용 (정식)
         if: steps.ver.outputs.channel == 'release'
         env:
@@ -184,7 +197,7 @@ jobs:
             size      = (Get-Item $exe).Length
             published = (Get-Date).ToUniversalTime().ToString('o')
             page      = "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$env:VER"
-            notes     = (Get-Content out/changes.md -Raw -Encoding utf8).Trim()
+            notes     = (Get-Content $env:RUNNER_TEMP/app-notes.txt -Raw -Encoding utf8).Trim()
           }
           $m | ConvertTo-Json | Set-Content out/DspUpdater.json -Encoding utf8NoBOM
           Get-Content out/DspUpdater.json
