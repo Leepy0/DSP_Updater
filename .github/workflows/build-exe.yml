@@ -34,6 +34,13 @@ concurrency:
 permissions:
   contents: read
 
+# Windows 러너에서 dotnet 첫 실행 준비(인증서 생성 등)를 건너뛰고, 패키지는 C:보다 빠른 D:에 풀기
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+  NUGET_PACKAGES: 'D:\nuget'
+
 jobs:
   # 세 작업을 동시에 실행. 정식 배포 · dev 갱신은 셋 다 통과해야 진행
   # 펌웨어 proto.c · kernel.c 호스트 시험 (gcc, vectors.txt)
