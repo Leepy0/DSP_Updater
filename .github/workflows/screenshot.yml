@@ -40,6 +40,32 @@ jobs:
           C=$(git commit-tree "$(git write-tree)" -m "화면 캡처: $GITHUB_REF_NAME ${GITHUB_SHA::7}")
           git push -f origin "$C:refs/heads/captures"
           echo "화면 캡처: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$C" | tee -a "$GITHUB_STEP_SUMMARY"
+  hover:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Build
+        shell: pwsh
+        run: dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\build
       - name: Hover check
         shell: pwsh
-        run: ./tools/hover-check.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out "$env:RUNNER_TEMP\sample\app_2808.out" -Widths 1200, 760
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\sample", "$env:RUNNER_TEMP\hv" | Out-Null
+          python tools/make_sample_out.py "$env:RUNNER_TEMP\sample\app_2808.out"
+          ./tools/hover-check.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out "$env:RUNNER_TEMP\sample\app_2808.out" -Widths 1200, 760 -Dir "$env:RUNNER_TEMP\hv"
+      # 캡처가 도중에 실패해도 찍힌 데까지 올림
+      - name: Push captures
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/hv"
+          export GIT_DIR="$GITHUB_WORKSPACE/.git" GIT_INDEX_FILE="$RUNNER_TEMP/shots.index"
+          export GIT_AUTHOR_NAME="github-actions[bot]" GIT_AUTHOR_EMAIL="41898299+github-actions[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          git --work-tree=. add -f -- *.png
+          C=$(git commit-tree "$(git write-tree)" -m "화면 캡처: $GITHUB_REF_NAME ${GITHUB_SHA::7}")
+          git push -f origin "$C:refs/heads/captures-hover-tmp"
+          echo "화면 캡처: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$C" | tee -a "$GITHUB_STEP_SUMMARY"
