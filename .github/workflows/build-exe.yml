@@ -47,7 +47,7 @@ jobs:
   test-firmware:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: tests/host/run.sh
@@ -56,10 +56,10 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # 정식 배포는 실제 kernel.out 확인 필수
@@ -77,13 +77,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # 정식 배포만 전체 기록: 태그 중복 확인, 릴리스 노트용 이전 태그 조회
           fetch-depth: ${{ (inputs.release || startsWith(github.ref, 'refs/tags/')) && '0' || '1' }}
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -189,7 +189,7 @@ jobs:
           $m | ConvertTo-Json | Set-Content out/DspUpdater.json -Encoding utf8NoBOM
           Get-Content out/DspUpdater.json
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: out/
@@ -203,7 +203,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: release-files
           path: out
