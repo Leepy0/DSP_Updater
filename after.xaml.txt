@@ -1,0 +1,140 @@
+<Application x:Class="DspUpdater.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ThemeMode="System"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <!-- 간격 토큰 (4의 배수). 가장자리 여백은 창 · 패널 모두 16, 대화상자 안쪽만 24 -->
+        <Thickness x:Key="PanePadding">16</Thickness>
+        <Thickness x:Key="LabelGap">0,0,0,4</Thickness>
+
+        <!-- 글자 크기 5단계: 12 / 14 / 18 / 20 / 28 -->
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Body" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Subtitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style x:Key="Title" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style x:Key="Display" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="28" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <!-- 글꼴 2개, 모두 Windows 기본 글꼴.
+             UiFont: 화면 전체. 영문·숫자는 Segoe UI(숫자 폭이 모두 같음), 한글은 맑은 고딕.
+             Segoe UI Variable은 1만 폭이 좁아 표가 들쭉날쭉하고, 맑은 고딕은 경로의 \를 ₩로 그려서 앞에 두지 않음
+             CodeFont: CRC32만. 16진수의 A~F까지 폭이 같아야 해서 고정폭 -->
+        <FontFamily x:Key="UiFont">Segoe UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="CodeFont">Consolas</FontFamily>
+        <Style x:Key="Mono" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource CodeFont}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+
+        <!-- 선택한 줄 (결과 표 · 결과 기록 · 상세 로그). 테마 기본값은 Windows 강조색을 진하게 깔아, 강조색이 밝거나 옅으면 글자가 묻힘.
+             강조색은 옅게만 깔고 글자는 기본 글자색으로: 어떤 강조색에서도 읽힘 -->
+        <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="{DynamicResource {x:Static SystemColors.AccentColorKey}}" Opacity="0.25" />
+        <SolidColorBrush x:Key="DataGridRowSelectedForegroundThemeBrush" Color="{DynamicResource TextFillColorPrimary}" />
+        <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundThemeBrush" Color="{DynamicResource {x:Static SystemColors.AccentColorKey}}" Opacity="0.25" />
+        <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPointerOverThemeBrush" Color="{DynamicResource {x:Static SystemColors.AccentColorKey}}" Opacity="0.35" />
+        <SolidColorBrush x:Key="ListBoxItemSelectedForegroundThemeBrush" Color="{DynamicResource TextFillColorPrimary}" />
+
+        <!-- 아이콘 글꼴 (Segoe Fluent Icons, Win10은 MDL2) -->
+        <Style x:Key="Icon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <!-- 기록 한 줄 (메인 미리보기 · 전체 보기 창). 색은 DynamicResource라 테마 전환을 따라감 -->
+        <DataTemplate x:Key="LogLineTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="48" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Time}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Grid.Column="1" Text="{Binding LevelText}" FontSize="12" FontWeight="SemiBold">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Level}" Value="Warn">
+                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Error">
+                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
+            </Grid>
+        </DataTemplate>
+        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각). 펌웨어가 바뀌면 구분선 -->
+        <DataTemplate x:Key="ResultRowTemplate">
+            <Grid>
+                <Grid x:Name="Sep" Visibility="Collapsed" Margin="0,8,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding SeparatorText}" FontSize="12" Margin="8,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <Border Grid.Column="2" Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" VerticalAlignment="Center" />
+                </Grid>
+                <Grid x:Name="Line">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="48" />
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Entry.TimeText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <!-- 상태색은 아이콘에만, 글자는 기본색 (밝은 테마 12px에서도 읽히게) -->
+                    <TextBlock x:Name="ResIcon" Grid.Column="1" Text="{Binding Entry.ResultIcon}" Style="{StaticResource Icon}" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Entry.ResultText}" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="3" Text="{Binding Entry.AgvText}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="4" Text="{Binding Entry.FileText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Entry.File}" />
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                    <Setter TargetName="Sep" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.Result}" Value="ok">
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.Result}" Value="fail">
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.Result}" Value="cancel">
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Entry.FlashEmpty}" Value="True">
+                    <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <Setter TargetName="Line" Property="ToolTip" Value="{Binding Entry.Warning}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Application.Resources>
+</Application>

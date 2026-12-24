@@ -29,11 +29,20 @@ jobs:
           $o = "$env:RUNNER_TEMP\app.out"
           python tools/make_sample_out.py $o
           foreach ($t in 'before','after') {
-            if ($t -eq 'after') { Copy-Item after.cs.txt src/DspUpdater/MainWindow.ResultTable.cs }
+            if ($t -eq 'after') { Copy-Item after.xaml.txt src/DspUpdater/App.xaml }
             dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\$t
             if ($LASTEXITCODE) { exit 1 }
           }
-          foreach ($t in 'before','after') { ./tools/sel.ps1 -Exe $env:RUNNER_TEMP\$t\DspUpdater.exe -Out $o -Dir "$env:RUNNER_TEMP\shots" -Tag $t }
+          foreach ($t in 'before','after') { ./tools/sel.ps1 -Exe $env:RUNNER_TEMP\$t\DspUpdater.exe -Out $o -Dir "$env:RUNNER_TEMP\shots" -Tag "$t-blue" }
+          # 밝은 금색 강조색 (Light3..Dark3)
+          $pal = [byte[]](0xFF,0xE8,0x9A,0, 0xFF,0xD9,0x5C,0, 0xFF,0xC8,0x2B,0, 0xFF,0xB9,0x00,0, 0xDE,0x9F,0x00,0, 0xA8,0x74,0x00,0, 0x6B,0x43,0x00,0, 0x88,0x17,0x98,0)
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
+          New-Item -Force $k | Out-Null
+          Set-ItemProperty $k AccentPalette $pal -Type Binary
+          Set-ItemProperty $k AccentColorMenu ([int]0xFF00B9FF) -Type DWord
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM' AccentColor ([int]0xFF00B9FF) -Type DWord
+          Stop-Process -Name explorer -Force; Start-Sleep 5
+          foreach ($t in 'before','after') { ./tools/sel.ps1 -Exe $env:RUNNER_TEMP\$t\DspUpdater.exe -Out $o -Dir "$env:RUNNER_TEMP\shots" -Tag "$t-gold" }
       # 캡처가 도중에 실패해도 찍힌 데까지 올림
       - name: Push captures
         if: ${{ !cancelled() }}
