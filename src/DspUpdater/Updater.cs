@@ -57,6 +57,9 @@ public static class Updater
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
     public static string ReleasesPage => $"https://github.com/{Repo}/releases";
 
+    /// <summary>사용법 안내 페이지 (docs/guide, GitHub Pages)</summary>
+    public const string GuidePage = "https://leepy0.github.io/DSP_Updater/";
+
     /// <summary>최신 정식 버전 exe 고정 주소 (버전이 바뀌어도 같음, 브라우저로 직접 받기)</summary>
     public static string DownloadUrl => $"https://github.com/{Repo}/releases/latest/download/{AssetName}";
 
@@ -514,8 +517,8 @@ public static class Updater
 
     public static void OpenPage(string url)
     {
-        // 셸로 여는 주소는 이 저장소의 https 페이지만 (매니페스트 값이 바뀌어도 다른 프로그램이 실행되지 않게)
-        if (!url.StartsWith($"https://github.com/{Repo}", StringComparison.OrdinalIgnoreCase)) return;
+        // 셸로 여는 주소는 이 저장소의 https 페이지와 사용법 페이지만 (매니페스트 값이 바뀌어도 다른 프로그램이 실행되지 않게)
+        if (url != GuidePage && !url.StartsWith($"https://github.com/{Repo}", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

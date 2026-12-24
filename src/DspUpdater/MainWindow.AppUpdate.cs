@@ -154,6 +154,8 @@ public partial class MainWindow
 
     private void OnUpdateChip(object sender, RoutedEventArgs e) => ShowAbout();
 
+    private void OnGuide(object sender, RoutedEventArgs e) => Updater.OpenPage(Updater.GuidePage);
+
     private void OnAbout(object sender, RoutedEventArgs e) => ShowAbout();
 
     /// <summary>'업데이트': 받기 → 교체 → 다시 시작까지 한 번에</summary>
