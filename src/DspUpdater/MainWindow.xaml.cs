@@ -63,6 +63,7 @@ public partial class MainWindow : Window
     private bool _lastOk;
     private bool _autoRun;              // 지금 작업이 연속 작업(다음 장치 자동 대기)으로 시작됐는지
     private bool _rewrite;              // 지금(또는 실패한) 작업이 처음부터 다시 쓰기인지: 다시 시도와 연속 작업이 이어받음
+    private bool _followResults = true; // 결과 기록이 최신 줄에 있음 (위로 올려 읽는 중이면 false)
     private int _chainCount;            // 연속 작업에서 이어서 성공한 대수
     private string _prevDone = "";      // 연속 작업: 직전 장치 요약 (다음 장치 대기 화면에 계속 표시)
     private string _prevParams = "";    // 연속 작업: 직전 장치에서 바뀐 파라미터 (같은 화면에 표시, 적용을 안 켰으면 빈 값)
@@ -1371,7 +1372,6 @@ public partial class MainWindow : Window
     /// <summary>메인 결과 기록에 한 줄 추가. 앞 결과와 펌웨어(CRC32)가 다르면 구분선 먼저</summary>
     private void AddResult(ResultEntry r, bool scroll = true)
     {
-        bool atEnd = !scroll || IsScrolledToEnd(LogList);
         if (_lastResult != null && _lastResult.FirmwareKey != r.FirmwareKey)
             _results.Add(new ResultRow(null, $"펌웨어 변경: {r.FileText}"));
         var row = new ResultRow(r, null);
@@ -1379,10 +1379,21 @@ public partial class MainWindow : Window
         _lastResult = r;
         while (_results.Count > 400) _results.RemoveAt(0);
         // 끝 따라가기: 사용자가 위로 올려 읽는 중이면 따라가지 않음
-        if (scroll && atEnd) LogList.ScrollIntoView(row);
+        if (scroll && _followResults) LogList.ScrollIntoView(row);
         LogEmpty.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (scroll && AppLog.HistoryPending > 0)
             ShowNotice2($"결과 {AppLog.HistoryPending}건 저장 못 함, 엑셀에서 연 history.csv 닫기");
+    }
+
+    /// <summary>
+    /// 결과 기록은 최신 줄을 따라감. 위쪽 상태 안내가 길어져 목록이 줄어들어도 최신 줄이 가려지지 않게 하고,
+    /// 사용자가 위로 올려 읽는 중이면 그대로 둠
+    /// </summary>
+    private void OnResultsScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource is not ScrollViewer sv) return;
+        if (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0) _followResults = sv.VerticalOffset >= sv.ScrollableHeight - 1;
+        else if (_followResults) sv.ScrollToEnd();
     }
 
     /// <summary>
@@ -1400,23 +1411,6 @@ public partial class MainWindow : Window
     {
         AddLog(LogLevel.Warn, text);
         ShowToast(text);
-    }
-
-    private static bool IsScrolledToEnd(DependencyObject list)
-    {
-        ScrollViewer? sv = FindChild<ScrollViewer>(list);
-        return sv == null || sv.ScrollableHeight <= 0 || sv.VerticalOffset >= sv.ScrollableHeight - 1;
-    }
-
-    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            DependencyObject c = VisualTreeHelper.GetChild(parent, i);
-            if (c is T t) return t;
-            if (FindChild<T>(c) is T found) return found;
-        }
-        return null;
     }
 
     private void OnCopyLog(object sender, RoutedEventArgs e) => CopyLog(_log);

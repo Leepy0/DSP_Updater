@@ -413,7 +413,7 @@
                         <Button Grid.Column="2" Style="{StaticResource LinkButton}" Command="{x:Static ApplicationCommands.Find}" Content="상세 로그 (Ctrl+L)" />
                     </Grid>
                     <ListBox x:Name="LogList" Grid.Row="1" SelectionMode="Extended" BorderThickness="0" Background="Transparent" Padding="12,0,12,8"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="OnLogListKey"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="OnLogListKey" ScrollViewer.ScrollChanged="OnResultsScrollChanged"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              ItemTemplate="{StaticResource ResultRowTemplate}" />
                     <TextBlock x:Name="LogEmpty" Grid.Row="1" Margin="16,4,16,0" Style="{StaticResource Caption}" IsHitTestVisible="False"
