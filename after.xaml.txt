@@ -65,7 +65,7 @@
                     <ColumnDefinition Width="48" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Time}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="TimeText" Text="{Binding Time}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Grid.Column="1" Text="{Binding LevelText}" FontSize="12" FontWeight="SemiBold">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -83,6 +83,12 @@
                 </TextBlock>
                 <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
             </Grid>
+            <DataTemplate.Triggers>
+                <!-- 선택한 줄은 흐린 글자도 기본 글자색으로 -->
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="TimeText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
         <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각). 펌웨어가 바뀌면 구분선 -->
         <DataTemplate x:Key="ResultRowTemplate">
@@ -106,7 +112,7 @@
                         <ColumnDefinition Width="140" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Entry.TimeText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBlock x:Name="TimeText" Text="{Binding Entry.TimeText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     <!-- 상태색은 아이콘에만, 글자는 기본색 (밝은 테마 12px에서도 읽히게) -->
                     <TextBlock x:Name="ResIcon" Grid.Column="1" Text="{Binding Entry.ResultIcon}" Style="{StaticResource Icon}" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -117,6 +123,10 @@
                 </Grid>
             </Grid>
             <DataTemplate.Triggers>
+                <!-- 선택한 줄은 흐린 글자도 기본 글자색으로 -->
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="TimeText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsSeparator}" Value="True">
                     <Setter TargetName="Sep" Property="Visibility" Value="Visible" />
                     <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
