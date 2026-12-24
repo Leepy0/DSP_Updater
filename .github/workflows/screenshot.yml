@@ -29,7 +29,7 @@ jobs:
           $o = "$env:RUNNER_TEMP\app.out"
           python tools/make_sample_out.py $o
           foreach ($t in 'before','after') {
-            if ($t -eq 'after') { Copy-Item after.xaml.txt src/DspUpdater/App.xaml }
+            if ($t -eq 'after') { Copy-Item after.xaml.txt src/DspUpdater/App.xaml -Force; (Get-Item src/DspUpdater/App.xaml).LastWriteTime = Get-Date; Remove-Item src/DspUpdater/obj -Recurse -Force }
             dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\$t
             if ($LASTEXITCODE) { exit 1 }
           }
