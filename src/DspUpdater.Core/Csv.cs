@@ -73,8 +73,17 @@ public static class Csv
     /// <summary>내용 칸이 '같은 펌웨어라 지우기와 쓰기 생략'인지. 앞에 속도 낮춤, 뒤에 파라미터 내용이 붙을 수 있음</summary>
     public static bool SkippedWrite(string detail) => detail.Split("; ").Any(s => s == "unchanged");
 
-    /// <summary>내용 칸에서 업데이트 뒤 적용한 파라미터 내용만. 없으면 null (실패는 내용이 이미 실패 이유로 나오므로 뺌)</summary>
-    public static string? ParamNote(string detail) => detail.Split("; ").FirstOrDefault(s => s.StartsWith("파라미터", StringComparison.Ordinal));
+    /// <summary>내용 칸에서 업데이트 뒤 바뀐 파라미터 이름만 나열 (값은 history.csv와 상세 로그에). 바뀐 것이 없거나 실패면 null</summary>
+    public static string? ParamNote(string detail)
+    {
+        // "파라미터 2개 변경: DRS 30에서 35, WS 22에서 20.5", 옛 기록은 "파라미터 5개 저장함: DRS 35, … 외 1개"
+        string? note = detail.Split("; ").FirstOrDefault(s => s.StartsWith("파라미터 ", StringComparison.Ordinal));
+        int colon = note?.IndexOf(": ", StringComparison.Ordinal) ?? -1;
+        if (note == null || colon < 0) return null;
+        int more = note.LastIndexOf(" 외 ", StringComparison.Ordinal);
+        string list = more > colon ? note[(colon + 2)..more] : note[(colon + 2)..];
+        return "파라미터 변경: " + string.Join(", ", list.Split(", ").Select(s => s.Split(' ')[0])) + (more > colon ? note[more..] : "");
+    }
 
     /// <summary>
     /// 소요 시간 평균. 대기 시간을 뺀 기록이 있으면 그것만 씀: 옛 기록은 장치 대기 · 확인 창 시간이 섞여 길게 나올 수 있음

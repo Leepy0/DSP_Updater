@@ -231,7 +231,7 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
     /// <summary>표시용 주의 문구: 지운 뒤 멈춰 장치에 펌웨어가 없음</summary>
     public string? Warning => FlashEmpty ? "장치에 펌웨어 없음, 다시 업데이트 필요" : null;
 
-    /// <summary>업데이트 뒤 바뀐 파라미터 (적용하지 않았으면 null)</summary>
+    /// <summary>업데이트 뒤 바뀐 파라미터 이름 (바뀐 것이 없으면 null)</summary>
     public string? ParamText => Csv.ParamNote(Detail);
 
     public string TimeText => At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);

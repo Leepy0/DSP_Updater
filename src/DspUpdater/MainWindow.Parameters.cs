@@ -75,7 +75,7 @@ public partial class MainWindow
     /// <summary>
     /// 업데이트가 끝난 장치에 미리 정한 값 넣기: 읽기, 확인, 백업, 쓰기, 다시 읽어 비교.
     /// 하나라도 쓸 수 없으면 아무것도 쓰지 않음. 통신 오류도 결과로 돌려줌.
-    /// Note는 상태 화면용(네 개까지), Log는 기록용(바뀐 값 모두)
+    /// Note는 상태 화면용(바뀐 이름만), Log는 기록용(이전 값과 새 값까지)
     /// </summary>
     private async Task<(bool Ok, AgvIdentity? Agv, string Note, string Log)> ApplyPreset(ParameterSession session, ParamPreset preset)
     {
@@ -94,7 +94,7 @@ public partial class MainWindow
             if (plan.Changed.Count == 0)
             {
                 AddLog(LogLevel.Info, $"파라미터 이미 같음: {string.Join(", ", preset.Texts)}");
-                return (true, agv, "파라미터는 이미 정한 값과 같음", "파라미터는 이미 정한 값과 같음");
+                return (true, agv, "파라미터 변경 없음", "파라미터는 이미 정한 값과 같음");
             }
             AddLog(LogLevel.Info, $"파라미터 백업: {ParameterWindow.SaveBackup(words)}");
             writing = true;
@@ -104,8 +104,8 @@ public partial class MainWindow
             string[] changes = plan.Changed.Select(d => $"{d.Name} {d.Format((short)words[d.Addr])}에서 {d.Format((short)back[d.Addr])}").ToArray();
             string all = string.Join(", ", changes);
             AddLog(LogLevel.Info, $"파라미터 저장, 다시 읽어 확인: {all}");
-            string head = $"파라미터 {changes.Length}개 변경: ";
-            return (true, agv, head + string.Join(", ", changes.Take(4)) + (changes.Length > 4 ? $" 외 {changes.Length - 4}개" : ""), head + all);
+            string log = $"파라미터 {changes.Length}개 변경: {all}";
+            return (true, agv, Csv.ParamNote(log) ?? "", log);
         }
         catch (Exception ex) when (ex is EepromVerifyException or EepromChangedException or LinkException or DeviceException or IOException
                                        or InvalidOperationException or UnauthorizedAccessException or TimeoutException)

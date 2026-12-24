@@ -90,7 +90,7 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각), 파라미터를 적용했으면 둘째 줄에 바뀐 값. 펌웨어가 바뀌면 구분선 -->
+        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각), 파라미터를 적용했으면 둘째 줄에 바뀐 이름. 펌웨어가 바뀌면 구분선 -->
         <DataTemplate x:Key="ResultRowTemplate">
             <Grid>
                 <Grid x:Name="Sep" Visibility="Collapsed" Margin="0,8,0,4">
