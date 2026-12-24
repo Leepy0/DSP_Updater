@@ -180,6 +180,7 @@ public partial class MainWindow
 
         SetIdle();
         _autoRun = false;
+        _rewrite = false;
         _waitSeconds = opt.WaitDeviceSeconds;
         _liveBaud = opt.RomBaud;
         _holdTimer?.Stop();

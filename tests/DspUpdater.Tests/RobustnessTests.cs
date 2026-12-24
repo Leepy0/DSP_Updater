@@ -23,6 +23,26 @@ public class SectorSkipTests
         Assert.True(erases > 0 && programs > 0);
     }
 
+    /// <summary>처음부터 다시 쓰기: 같은 펌웨어여도 네 섹터를 모두 지우고 전부 다시 씀 ('쓰는 섹터만 지우기' 설정이어도)</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RewriteAll_OnSameFirmware_ErasesAndWritesEverything(bool eraseAll)
+    {
+        var (dev, s, img) = Sim.Make(new UpdateOptions(), imageWords: 0x3000);
+        UpdateResult first = s.Run(CancellationToken.None);
+
+        var again = Sim.Reboot(dev);
+        var opt = new UpdateOptions { EraseAll = eraseAll, RewriteAll = true };
+        UpdateResult r = Sim.Session(again, img, opt).Run(CancellationToken.None);
+        Assert.False(r.Unchanged);
+        Assert.Equal(['D', 'C', 'B', 'A'], r.ErasedSectors!);
+        Assert.Equal(4, again.EraseCount);
+        Assert.Equal(first.WordsProgrammed, r.WordsProgrammed);
+        Assert.True(r.WordsProgrammed > 0);
+        Sim.AssertFlashMatches(again, img);
+    }
+
     [Fact]
     public void OnlyChangedSectorAndSectorA_AreErased()
     {

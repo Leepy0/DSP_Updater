@@ -352,7 +352,7 @@ public partial class MainWindow
         int colon = d.IndexOf(": ", StringComparison.Ordinal);
         if (colon > 0 && Enum.TryParse(d[..colon], out UpdateStage st))
             d = $"{StageName(st)}: {d[(colon + 2)..]}";
-        d = d.Replace("unchanged", "변경 없음").Replace("erased ", "섹터 ");
+        d = d.Replace("unchanged", "변경 없음").Replace("rewrite, ", "처음부터 다시 쓰기, ").Replace("erased ", "섹터 ");
         if (d.StartsWith("fallback from ", StringComparison.Ordinal))
             d = d.Replace("fallback from ", "").Replace(";", " bps 실패,");
         return prefix + d;

@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     private bool _abortedClose;
     private bool _lastOk;
     private bool _autoRun;              // 지금 작업이 연속 작업(다음 장치 자동 대기)으로 시작됐는지
+    private bool _rewrite;              // 지금(또는 실패한) 작업이 처음부터 다시 쓰기인지: 다시 시도와 연속 작업이 이어받음
     private int _chainCount;            // 연속 작업에서 이어서 성공한 대수
     private string _prevDone = "";      // 연속 작업: 직전 장치 요약 (다음 장치 대기 화면에 계속 표시)
     private bool _countdown;            // 다음 장치 대기까지 3초 세는 중
@@ -100,7 +101,7 @@ public partial class MainWindow : Window
         StepList.ItemsSource = _steps;
         // 기사에게 의미 있는 4단계로 묶어 보여 줌 (내부 단계 이름 · 시간은 상세 로그에)
         _steps.Add(new StepItem(UpdateStage.WaitDevice, UpdateStage.LoadKernel, "연결", "장치 연결, 로더 전송"));
-        _steps.Add(new StepItem(UpdateStage.Erase, UpdateStage.Erase, "지우기", "바뀐 섹터만 지움"));
+        _steps.Add(new StepItem(UpdateStage.Erase, UpdateStage.Erase, "지우기", "바뀐 섹터만 지움, 처음부터 다시 쓰기는 모든 섹터"));
         _steps.Add(new StepItem(UpdateStage.Program, UpdateStage.Program, "쓰기", "펌웨어 쓰기"));
         _steps.Add(new StepItem(UpdateStage.Verify, UpdateStage.Finalize, "검증", "CRC 확인, 진입점 쓰기"));
         TaskbarItemInfo = new TaskbarItemInfo();
@@ -664,6 +665,22 @@ public partial class MainWindow : Window
         else if (StartButton.IsEnabled) StartNow();
     }
 
+    /// <summary>펌웨어 처음부터 다시 쓰기 (Ctrl+F5)</summary>
+    public static readonly RoutedUICommand RewriteCommand = new();
+
+    private void OnCanRewrite(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = !_running && _image != null && StartButton.IsEnabled;
+
+    /// <summary>
+    /// 이번 작업만 장치 내용이 같아도 전부 지우고 다시 씀. 켜 두는 설정으로 만들지 않음: 플래시는 지울 수 있는 횟수가 정해져 있음
+    /// </summary>
+    private void OnRewrite(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (_running || _image == null || !StartButton.IsEnabled) return;
+        bool auto = _countdown;
+        _countdownStop = true;
+        StartUpdate(auto, rewrite: true);
+    }
+
     private void OnCancelKey(object sender, ExecutedRoutedEventArgs e)
     {
         if (_running) RequestCancel();
@@ -676,9 +693,9 @@ public partial class MainWindow : Window
         if (_countdown)
         {
             _countdownStop = true;
-            StartUpdate(auto: true);
+            StartUpdate(auto: true, _rewrite);
         }
-        else StartUpdate(auto: false);
+        else StartUpdate(auto: false, _lastFailed && _rewrite);
     }
 
     private void StopCountdown()
@@ -742,12 +759,13 @@ public partial class MainWindow : Window
         return loaders;
     }
 
-    private async void StartUpdate(bool auto)
+    /// <param name="rewrite">장치 내용이 같아도 전부 지우고 다시 씀</param>
+    private async void StartUpdate(bool auto, bool rewrite)
     {
         if (_running) return;
         if (!EnsureImageCurrent() || _image == null || !_imageOk) return;
         // 자동으로 이어진 연속 작업은 다음 장치를 기다림: 아직 꽂혀 있는 직전 장치의 커널에 붙지 않게
-        UpdateOptions opt = Options() with { ReuseKernel = !auto };
+        UpdateOptions opt = Options() with { ReuseKernel = !auto, RewriteAll = rewrite };
         if (SelectedPort is not string port)
         {
             ShowNotice("COM 포트 없음", "USB-시리얼 변환기 꽂기", "");
@@ -759,6 +777,7 @@ public partial class MainWindow : Window
         FirmwareImage image = _image;
         ParamPreset? preset = _paramAfter ? _preset : null;
         _autoRun = auto;
+        _rewrite = rewrite;
         if (!auto) _chainCount = 0;
         _waitSeconds = opt.WaitDeviceSeconds;
         _liveBaud = opt.RomBaud;
@@ -773,7 +792,7 @@ public partial class MainWindow : Window
         AgvText.Text = "–";
         AgvText.ClearValue(TextBlock.ForegroundProperty);
         SetState(IcoSync, $"{port} 여는 중", "", null);
-        AddLog(LogLevel.Info, $"시작: {port}, 파일 {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8}), 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
+        AddLog(LogLevel.Info, $"시작{(rewrite ? " (처음부터 다시 쓰기)" : "")}: {port}, 파일 {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8}), 목표 {opt.TargetBaud} bps, 크리스탈 {opt.OscMHz} MHz, 로더 {loaders.Source}");
 
         DateTime? fileTime = File.Exists(image.Path) ? File.GetLastWriteTime(image.Path) : null;
         var progress = new Progress<UpdateProgress>(OnProgress);
@@ -808,7 +827,7 @@ public partial class MainWindow : Window
                 device = edited ?? device;
             }
             _settings.Set("LastResult", $"{(paramOk ? "ok" : "fail")}|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
-            string sectors = r.ErasedSectors is { Count: > 0 } es ? $"erased {string.Join("", es)}" : "unchanged";
+            string sectors = r.ErasedSectors is { Count: > 0 } es ? $"{(rewrite ? "rewrite, " : "")}erased {string.Join("", es)}" : "unchanged";
             AddResult(AppLog.History(port, image.Path, image.Crc32, paramOk ? "ok" : "fail", r.Elapsed.TotalSeconds, r.Baud,
                 (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramNote.Length > 0 ? $"; {(paramOk ? "" : "params failed: ")}{paramNote}" : ""), device, fileTime));
             string fell = r.BaudFellBack
@@ -818,6 +837,7 @@ public partial class MainWindow : Window
             M1Label.Text = "소요 시간";
             if (!paramOk)
             {
+                _rewrite = false;       // 펌웨어는 이미 다시 썼음
                 // 값이 다른 장치가 섞이지 않게 연속 작업도 여기서 멈춤. 다시 시도하면 같은 펌웨어는 건너뛰고 파라미터만 다시 적용
                 ShowResult(false, "업데이트 완료, 파라미터 적용 실패",
                     $"{agv}\n{paramNote}\n케이블과 전원 그대로 두고 다시 시도(F5), 또는 파라미터 읽기(Ctrl+E)로 확인");
@@ -828,7 +848,8 @@ public partial class MainWindow : Window
             {
                 // 큰 제목에는 지금 할 일을, 소요 시간은 지표 칸에. CRC · 보율 · 재전송은 상세 로그에
                 ShowResult(true, r.Unchanged ? "이미 같은 펌웨어, 케이블 빼고 전원 다시 켜기" : "완료, 케이블 빼고 전원 다시 켜기",
-                    $"{agv}{fell}{(paramNote.Length > 0 ? "\n" + paramNote : "")}");
+                    $"{agv}{(rewrite ? "\n모든 섹터를 지우고 처음부터 다시 씀" : "")}{fell}{(paramNote.Length > 0 ? "\n" + paramNote : "")}" +
+                    (r.Unchanged ? "\n그래도 다시 쓰려면 도구 › 펌웨어 처음부터 다시 쓰기(Ctrl+F5)" : ""));
                 M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
                 _lastOk = true;
                 _chainCount = auto ? _chainCount + 1 : 1;
@@ -1035,7 +1056,7 @@ public partial class MainWindow : Window
             _countdown = false;
             if (!_running) SetIdleControls();
         }
-        StartUpdate(auto: true);
+        StartUpdate(auto: true, _rewrite);
     }
 
     private void RequestCancel()
@@ -1093,11 +1114,12 @@ public partial class MainWindow : Window
                 M1Label.Text = "대기 시간";
                 M1.Text = p.Elapsed.TotalSeconds < 60 ? $"{p.Elapsed.Seconds}초" : $"{(int)p.Elapsed.TotalMinutes}분 {p.Elapsed.Seconds}초";
             }
+            string mode = _rewrite ? "같은 펌웨어여도 처음부터 다시 쓰기\n" : "";
             if (_autoRun && _prevDone.Length > 0)
                 SetState(IcoPower, $"다음 장치 대기 ({_chainCount + 1}번째)",
-                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 전원 끈 채 케이블 꽂고 전원 켜기\n{p.Message}", null);
+                    $"직전 장치({_prevDone}): 케이블 빼고 전원 다시 켜기\n다음 장치: 전원 끈 채 케이블 꽂고 전원 켜기\n{mode}{p.Message}", null);
             else
-                SetState(IcoSync, "장치 연결 중", p.Message, null);
+                SetState(IcoSync, "장치 연결 중", mode + p.Message, null);
             return;
         }
         Bar.Value = p.Overall;

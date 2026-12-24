@@ -153,6 +153,10 @@ Key "{F5}"; ConfirmFirstUse "27-first-use-confirm"; Start-Sleep 2; Shot "19-demo
 for ($i = 0; $i -lt 90; $i++) { if ($win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done after $i s"; break }; Start-Sleep 1 }
 Start-Sleep 2
 Shot "20-demo-done-agv"
+# 처음부터 다시 쓰기(Ctrl+F5)
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^{F5}"; Start-Sleep 1; Shot "44-rewrite-running"
+for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "rewrite done after $i s"; break } }
+Start-Sleep 2; Shot "45-rewrite-done"
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Key "^l"; Start-Sleep 2; Shot "21-demo-log-agv"
 $lw = [W]::GetForegroundWindow()
 if ($lw -ne $p.MainWindowHandle) { [W]::Close($lw) }
