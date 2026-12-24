@@ -172,7 +172,7 @@ jobs:
           git log --no-merges --pretty='tformat:%s%n%n%b' $RANGE | sed -E '/^(Co-Authored-By|Claude-Session):/d' | cat -s > out/changes.md
           {
             echo "Windows x64 단일 exe · 설치 없이 실행 (.NET 포함)"
-            echo "실행 중인 프로그램은 시작할 때 이 버전을 확인하고, 받아 두면 닫을 때 바뀝니다."
+            echo "실행 중인 프로그램은 시작할 때 이 버전을 확인합니다. 새 버전 표시를 누르고 업데이트를 누르면 바뀝니다."
             echo
             cat out/changes.md
             if [ -n "$PREV" ]; then

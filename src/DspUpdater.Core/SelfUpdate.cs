@@ -112,6 +112,26 @@ public sealed record UpdateManifest(Version Version, string File, string Sha256,
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 }
 
+/// <summary>프로그램에 표시하는 노트를 '필수:' 줄과 나머지로 나눔 (중요도에 따라 따로 표시)</summary>
+public static class ReleaseNotes
+{
+    private const string Mark = "필수:";
+
+    public static (IReadOnlyList<string> Required, IReadOnlyList<string> Other) Split(string notes)
+    {
+        var required = new List<string>();
+        var other = new List<string>();
+        foreach (string raw in notes.Split('\n'))
+        {
+            string line = raw.Trim();
+            string text = line.StartsWith("- ", StringComparison.Ordinal) ? line[2..].Trim() : line;
+            if (text.StartsWith(Mark, StringComparison.Ordinal)) required.Add(text[Mark.Length..].Trim());
+            else if (line.Length > 0) other.Add(line);
+        }
+        return (required, other);
+    }
+}
+
 /// <summary>
 /// 실행 중인 exe 교체. 실행 중인 exe는 덮어쓸 수 없지만 이름은 바꿀 수 있으므로
 /// 받기가 끝났을 때 새 exe를 같은 폴더에 .new로 미리 복사해 두고(Stage), 닫을 때는 이름만 두 번 바꿈(Apply).

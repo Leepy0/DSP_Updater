@@ -691,6 +691,15 @@ public class SelfUpdateTests
     public void Manifest_NotesFor_OldManifest_UsesNotes() =>
         Assert.Equal("전체", UpdateManifest.Parse(NotesManifest(""), Repo).NotesFor(new Version(0, 9, 1)));
 
+    [Fact]
+    public void ReleaseNotes_Split_SeparatesRequiredLines()
+    {
+        var (required, other) = ReleaseNotes.Split("- 필수: 가\r\n- 나\n\n필수:다\n- 라 필수: 마\n");
+        Assert.Equal(["가", "다"], required);
+        Assert.Equal(["- 나", "- 라 필수: 마"], other);
+        Assert.Empty(ReleaseNotes.Split("").Other);
+    }
+
     private static byte[] NotesManifest(string extra) =>
         Encoding.UTF8.GetBytes($$"""{"version":"0.12.0","file":"DspUpdater.exe","sha256":"{{new string('a', 64)}}","size":1000,"notes":"전체"{{extra}}}""");
 

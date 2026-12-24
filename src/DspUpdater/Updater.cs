@@ -247,6 +247,20 @@ public static class Updater
     /// </summary>
     private static async Task<UpdateManifest> SignedManifestAsync(ReleaseInfo r, CancellationToken ct)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(IdleTimeout);
+        try
+        {
+            return await FetchSignedManifestAsync(r, limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new UpdateException($"릴리스 정보 받기 중 {IdleTimeout.TotalSeconds:0}초 동안 응답 없음", "네트워크와 프록시 확인");
+        }
+    }
+
+    private static async Task<UpdateManifest> FetchSignedManifestAsync(ReleaseInfo r, CancellationToken ct)
+    {
         string tag = "v" + r.Version.ToString(3);
         string url = $"{ReleasesPage}/download/{tag}/{ManifestName}";
         byte[] json, sig;

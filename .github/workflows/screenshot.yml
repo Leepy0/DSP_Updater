@@ -4,6 +4,12 @@ name: screenshot
 #   보는 법: 실행 요약의 링크, 또는 git fetch origin captures
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: '찍을 화면'
+        type: choice
+        options: [ 전체, 프로그램 업데이트 ]
+        default: 전체
 permissions:
   contents: write
 concurrency:
@@ -20,7 +26,15 @@ jobs:
       - name: Build
         shell: pwsh
         run: dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\build
+      # 옛 버전 번호로 빌드한 exe가 실제 최신 릴리스를 찾아 받고, 바꾸고, 다시 시작하는지 확인
+      - name: Update check
+        shell: pwsh
+        run: |
+          dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:Version=0.9.1 -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\old
+          if ($LASTEXITCODE) { exit 1 }
+          ./tools/update-check.ps1 -Exe $env:RUNNER_TEMP\old\DspUpdater.exe -Dir "$env:RUNNER_TEMP\shots"
       - name: Capture
+        if: ${{ !cancelled() && inputs.only != '프로그램 업데이트' }}
         shell: pwsh
         run: |
           $out = "$env:RUNNER_TEMP\sample\app_2808.out"
@@ -41,5 +55,6 @@ jobs:
           git push -f origin "$C:refs/heads/captures"
           echo "화면 캡처: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$C" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Hover check
+        if: ${{ inputs.only != '프로그램 업데이트' }}
         shell: pwsh
         run: ./tools/hover-check.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out "$env:RUNNER_TEMP\sample\app_2808.out" -Widths 1200, 760
