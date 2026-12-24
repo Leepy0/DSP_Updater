@@ -67,7 +67,9 @@ FTDI 변환기는 지연 시간(Latency Timer) 기본값이 16 ms라 1단 로더
 ## 개발 · 배포
 
 - `main`에 push하면 테스트 후 `dev` 테스트 빌드(prerelease)를 갱신합니다. 자동 업데이트 대상이 아닙니다.
-- 정식 배포: `DspUpdater.csproj`의 `<Version>`을 올리고 Actions › Build EXE › Run workflow에서 **정식 배포**를 체크합니다. `DspUpdater.exe`, `.sha256`, `DspUpdater.json`(업데이트 매니페스트)이 Latest 릴리스로 올라갑니다.
+- 문서 · 캡처 도구처럼 exe에 들어가지 않는 파일만 바꾸면 빌드하지 않습니다.
+- 화면 캡처는 Actions › screenshot에서 브랜치를 골라 실행하고, 결과는 `captures` 브랜치에서 봅니다 (실행마다 덮어씀).
+- 정식 배포: `DspUpdater.csproj`의 `<Version>`을 올리고 Actions › Build EXE › Run workflow에서 **정식 배포**를 체크합니다. `main` 병합 직후 바로 실행해도 됩니다. `DspUpdater.exe`, `.sha256`, `DspUpdater.json`(업데이트 매니페스트)이 Latest 릴리스로 올라갑니다.
 - 자동 업데이트는 `github.com/.../releases/latest/download/DspUpdater.json`을 먼저 확인하므로 api.github.com이 막힌 사내망에서도 동작합니다.
 - 0.5.0부터 매니페스트 서명(`DspUpdater.json.sig`, ECDSA P-256)을 확인합니다. 저장소 비밀 `UPDATE_SIGNING_KEY`(개인 키 PEM)가 있어야 CI가 서명합니다. 서명 없는 릴리스는 자동 업데이트로 받지 않습니다.
 - 정식 배포는 `firmware/bin/SOURCE.sha256`이 현재 펌웨어 원본과 같아야 진행됩니다 (firmware 워크플로가 빌드 · 커밋).
