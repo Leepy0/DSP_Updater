@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # 액션 갱신은 PR 하나로 (upload · download-artifact는 짝을 맞춰 올려야 함)
+    groups:
+      actions:
+        patterns: [ '*' ]
   - package-ecosystem: nuget
     directory: /
     schedule:

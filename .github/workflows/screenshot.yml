@@ -1,17 +1,22 @@
 name: screenshot
-# main을 빌드한 exe를 Windows 러너에서 실행해 화면을 캡처하고 docs/screenshots에 커밋 (가상 장치 시연 포함)
+# 고른 브랜치의 exe를 Windows 러너에서 실행해 화면을 캡처하고 마우스 올림 시험 (가상 장치 시연 포함)
+# 캡처는 작업 브랜치가 아니라 captures 브랜치에 한 커밋으로 덮어씀: PR에 봇 커밋이 붙거나 저장소가 커지지 않음
+#   보는 법: 실행 요약의 링크, 또는 git fetch origin captures
 on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: screenshot-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   shot:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
       - name: Build
         shell: pwsh
         run: dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\build
@@ -21,17 +26,20 @@ jobs:
           $out = "$env:RUNNER_TEMP\sample\app_2808.out"
           New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
           python tools/make_sample_out.py $out
-          ./tools/capture.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out $out
-          Get-ChildItem docs/screenshots
-      - name: Commit
+          ./tools/capture.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out $out -Dir "$env:RUNNER_TEMP\shots"
+      # 캡처가 도중에 실패해도 찍힌 데까지 올림
+      - name: Push captures
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
-          git add docs/screenshots
-          git diff --cached --quiet && exit 0
-          git config user.name "github-actions[bot]"
-          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          git commit -m "화면 캡처 (main 빌드)"
-          git push
+          cd "$RUNNER_TEMP/shots"
+          export GIT_DIR="$GITHUB_WORKSPACE/.git" GIT_INDEX_FILE="$RUNNER_TEMP/shots.index"
+          export GIT_AUTHOR_NAME="github-actions[bot]" GIT_AUTHOR_EMAIL="41898299+github-actions[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          git --work-tree=. add -f -- *.png
+          C=$(git commit-tree "$(git write-tree)" -m "화면 캡처: $GITHUB_REF_NAME ${GITHUB_SHA::7}")
+          git push -f origin "$C:refs/heads/captures"
+          echo "화면 캡처: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$C" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Hover check
         shell: pwsh
         run: ./tools/hover-check.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out "$env:RUNNER_TEMP\sample\app_2808.out" -Widths 1200, 760
