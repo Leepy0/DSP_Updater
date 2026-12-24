@@ -76,7 +76,7 @@
                 <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
             </Grid>
         </DataTemplate>
-        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각). 펌웨어가 바뀌면 구분선 -->
+        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각), 파라미터를 적용했으면 둘째 줄에 바뀐 값. 펌웨어가 바뀌면 구분선 -->
         <DataTemplate x:Key="ResultRowTemplate">
             <Grid>
                 <Grid x:Name="Sep" Visibility="Collapsed" Margin="0,8,0,4">
@@ -91,6 +91,10 @@
                     <Border Grid.Column="2" Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <Grid x:Name="Line">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="88" />
                         <ColumnDefinition Width="20" />
@@ -106,9 +110,14 @@
                     <TextBlock Grid.Column="3" Text="{Binding Entry.AgvText}" FontSize="12" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Column="4" Text="{Binding Entry.FileText}" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Entry.File}" />
+                    <TextBlock x:Name="Params" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" Text="{Binding Entry.ParamText}" FontSize="12" Margin="0,4,0,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.ParamText}" />
                 </Grid>
             </Grid>
             <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Entry.ParamText}" Value="{x:Null}">
+                    <Setter TargetName="Params" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsSeparator}" Value="True">
                     <Setter TargetName="Sep" Property="Visibility" Value="Visible" />
                     <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />

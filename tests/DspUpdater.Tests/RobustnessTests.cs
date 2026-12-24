@@ -703,6 +703,9 @@ public class CsvTests
         Assert.False(Csv.SkippedWrite("erased AB"));
         Assert.False(Csv.SkippedWrite("rewrite, erased ABCD; 파라미터는 이미 정한 값과 같음"));
         Assert.False(Csv.SkippedWrite(""));
+        Assert.Equal("파라미터 2개 변경: DRS 30에서 35, WS 22에서 20.5", Csv.ParamNote("fallback from 460800; erased AB; 파라미터 2개 변경: DRS 30에서 35, WS 22에서 20.5"));
+        Assert.Null(Csv.ParamNote("erased AB"));
+        Assert.Null(Csv.ParamNote("unchanged; params failed: 응답 없음"));
         Assert.Equal("\"a,b\"", Csv.Field("a,b"));
         Assert.Equal("'=cmd()", Csv.Field("=cmd()"));
         Assert.Equal("\"'=1,2\"", Csv.Field("=1,2"));

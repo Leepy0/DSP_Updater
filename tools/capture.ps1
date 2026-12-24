@@ -208,6 +208,11 @@ ClickEl (Find "적용할 값 정하기" $win); WaitName "DRS 새 값" 20 | Out-N
 SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"; Shot "38-preset-edit"
 ClickEl (Find "저장 (3개)" $AE::RootElement); Start-Sleep 1; Shot "43-preset-ready"
 Key "{F5}"; WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-Null; Start-Sleep 1; Shot "39-preset-applied"
+# 연속 작업: 다음 장치를 기다리는 동안과 다음 장치 작업 중에도 직전 장치에서 바뀐 값이 보이는지
+ClickEl (Find "연속 작업" $win); Key "{F5}"
+WaitName "다음 장치 대기 (2번째)" 120 | Out-Null; Start-Sleep 4; Shot "49-chain-waiting-params"
+WaitName "전원 끄지 말 것, 케이블 빼지 말 것" 30 | Out-Null; Shot "50-chain-next-running"
+WaitName "다음 장치 대기 (3번째)" 120 | Out-Null; Key "{ESC}"; Start-Sleep 1; Shot "51-chain-wait-ended"
 $p.Kill(); Start-Sleep 2
 Remove-Item Env:DSPU_DEMO
 SetRes $old.Width $old.Height

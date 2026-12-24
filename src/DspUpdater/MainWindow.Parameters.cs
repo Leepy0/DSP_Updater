@@ -56,7 +56,7 @@ public partial class MainWindow
     }
 
     private static ISerialLink OpenLink(string port, LoaderSet loaders, UpdateOptions opt) =>
-        port == PortInfo.DemoPort && PortInfo.DemoEnabled ? DemoDevice(loaders, opt) : new SerialPortLink(port, opt.RomBaud);
+        port == PortInfo.DemoPort && PortInfo.DemoEnabled ? DemoDevice(loaders, opt, opt.ReuseKernel ? 0 : 8) : new SerialPortLink(port, opt.RomBaud);
 
     /// <summary>포트 닫기. USB 변환기가 빠진 뒤에는 오래 걸리거나 예외가 날 수 있어 작업 스레드에서</summary>
     private async Task CloseLink(ISerialLink? link)
@@ -74,9 +74,10 @@ public partial class MainWindow
 
     /// <summary>
     /// 업데이트가 끝난 장치에 미리 정한 값 넣기: 읽기, 확인, 백업, 쓰기, 다시 읽어 비교.
-    /// 하나라도 쓸 수 없으면 아무것도 쓰지 않음. 통신 오류도 결과로 돌려줌
+    /// 하나라도 쓸 수 없으면 아무것도 쓰지 않음. 통신 오류도 결과로 돌려줌.
+    /// Note는 상태 화면용(네 개까지), Log는 기록용(바뀐 값 모두)
     /// </summary>
-    private async Task<(bool Ok, AgvIdentity? Agv, string Note)> ApplyPreset(ParameterSession session, ParamPreset preset)
+    private async Task<(bool Ok, AgvIdentity? Agv, string Note, string Log)> ApplyPreset(ParameterSession session, ParamPreset preset)
     {
         _editing = true;
         StartButton.IsEnabled = false;
@@ -93,17 +94,18 @@ public partial class MainWindow
             if (plan.Changed.Count == 0)
             {
                 AddLog(LogLevel.Info, $"파라미터 이미 같음: {string.Join(", ", preset.Texts)}");
-                return (true, agv, "파라미터는 이미 정한 값과 같음");
+                return (true, agv, "파라미터는 이미 정한 값과 같음", "파라미터는 이미 정한 값과 같음");
             }
             AddLog(LogLevel.Info, $"파라미터 백업: {ParameterWindow.SaveBackup(words)}");
             writing = true;
             ushort[] back = await Task.Run(() => session.Write(words, plan.Words));
             agv = AgvIdentity.Parse(back);
             ShowAgv(agv);
-            AddLog(LogLevel.Info, "파라미터 저장, 다시 읽어 확인: " + string.Join(", ",
-                plan.Changed.Select(d => $"{d.Name} {d.Format((short)words[d.Addr])}에서 {d.Format((short)back[d.Addr])}")));
-            return (true, agv, $"파라미터 {plan.Changed.Count}개 저장함: {string.Join(", ", plan.Changed.Take(4).Select(d => $"{d.Name} {d.Format((short)back[d.Addr])}"))}"
-                               + (plan.Changed.Count > 4 ? $" 외 {plan.Changed.Count - 4}개" : ""));
+            string[] changes = plan.Changed.Select(d => $"{d.Name} {d.Format((short)words[d.Addr])}에서 {d.Format((short)back[d.Addr])}").ToArray();
+            string all = string.Join(", ", changes);
+            AddLog(LogLevel.Info, $"파라미터 저장, 다시 읽어 확인: {all}");
+            string head = $"파라미터 {changes.Length}개 변경: ";
+            return (true, agv, head + string.Join(", ", changes.Take(4)) + (changes.Length > 4 ? $" 외 {changes.Length - 4}개" : ""), head + all);
         }
         catch (Exception ex) when (ex is EepromVerifyException or EepromChangedException or LinkException or DeviceException or IOException
                                        or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
@@ -115,10 +117,10 @@ public partial class MainWindow
             _editing = false;
         }
 
-        (bool, AgvIdentity?, string) Fail(string why)
+        (bool, AgvIdentity?, string, string) Fail(string why)
         {
             AddLog(LogLevel.Error, $"파라미터 적용 실패: {why}");
-            return (false, agv, why);
+            return (false, agv, why, why);
         }
     }
 
