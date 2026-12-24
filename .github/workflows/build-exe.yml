@@ -119,8 +119,9 @@ jobs:
           VER: ${{ steps.ver.outputs.ver }}
           CH: ${{ steps.ver.outputs.channel }}
         run: |
-          if tools/app-notes.sh "$VER" > "$RUNNER_TEMP/app-notes.txt" 2> "$RUNNER_TEMP/app-notes.err"; then
-            cat "$RUNNER_TEMP/app-notes.txt"; exit 0
+          if { tools/app-notes.sh "$VER" > "$RUNNER_TEMP/app-notes.txt" &&
+               tools/app-notes.sh --required-before "$VER" > "$RUNNER_TEMP/app-required.txt"; } 2> "$RUNNER_TEMP/app-notes.err"; then
+            cat "$RUNNER_TEMP/app-notes.txt" "$RUNNER_TEMP/app-required.txt"; exit 0
           fi
           MSG=$(cat "$RUNNER_TEMP/app-notes.err")
           if [ "$CH" = "release" ]; then echo "::error::$MSG"; exit 1; fi
@@ -190,6 +191,13 @@ jobs:
           VER: ${{ steps.ver.outputs.ver }}
         run: |
           $exe = 'out/DspUpdater.exe'
+          $notes = (Get-Content $env:RUNNER_TEMP/app-notes.txt -Raw -Encoding utf8).Trim()
+          $required = @(Get-Content $env:RUNNER_TEMP/app-required.txt -Encoding utf8 | ForEach-Object {
+            $v, $t = $_ -split "`t", 2
+            [ordered]@{ version = $v; text = $t }
+          })
+          # notes: 0.10.1 이하 프로그램이 그대로 표시 → 지난 '필수:' 줄을 모두 넣음
+          # versionNotes · required: 0.10.2부터 건너뛴 버전의 '필수:' 줄만 골라 표시
           $m = [ordered]@{
             version   = $env:VER
             file      = 'DspUpdater.exe'
@@ -197,9 +205,11 @@ jobs:
             size      = (Get-Item $exe).Length
             published = (Get-Date).ToUniversalTime().ToString('o')
             page      = "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$env:VER"
-            notes     = (Get-Content $env:RUNNER_TEMP/app-notes.txt -Raw -Encoding utf8).Trim()
+            notes     = (@($required | ForEach-Object { $_.text }) + $notes) -join "`n"
+            versionNotes = $notes
+            required  = $required
           }
-          $m | ConvertTo-Json | Set-Content out/DspUpdater.json -Encoding utf8NoBOM
+          $m | ConvertTo-Json -Depth 4 | Set-Content out/DspUpdater.json -Encoding utf8NoBOM
           Get-Content out/DspUpdater.json
 
       - uses: actions/upload-artifact@v5

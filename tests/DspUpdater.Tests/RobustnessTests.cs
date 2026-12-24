@@ -673,6 +673,27 @@ public class SelfUpdateTests
         Assert.Equal(new Version(0, 5, 0), m.Version);
     }
 
+    [Theory]
+    [InlineData("0.9.1", "- 필수: 나\n- 필수: 가\n- 새 기능")]   // 둘 다 건너뜀
+    [InlineData("0.9.2", "- 필수: 나\n- 새 기능")]
+    [InlineData("0.11.0", "- 새 기능")]                          // 이미 본 안내는 다시 보이지 않음
+    [InlineData("0.12.0", "- 새 기능")]                          // 테스트 빌드 → 같은 번호의 정식 배포
+    public void Manifest_NotesFor_AddsRequiredLinesOfSkippedVersions(string current, string expected)
+    {
+        UpdateManifest m = UpdateManifest.Parse(NotesManifest(
+            """
+            ,"versionNotes":"- 새 기능\n","required":[{"version":"0.11.0","text":"- 필수: 나"},{"version":"0.9.2","text":"- 필수: 가"},{"version":"?","text":"x"},3]
+            """), Repo);
+        Assert.Equal(expected, m.NotesFor(Version.Parse(current)));
+    }
+
+    [Fact]
+    public void Manifest_NotesFor_OldManifest_UsesNotes() =>
+        Assert.Equal("전체", UpdateManifest.Parse(NotesManifest(""), Repo).NotesFor(new Version(0, 9, 1)));
+
+    private static byte[] NotesManifest(string extra) =>
+        Encoding.UTF8.GetBytes($$"""{"version":"0.12.0","file":"DspUpdater.exe","sha256":"{{new string('a', 64)}}","size":1000,"notes":"전체"{{extra}}}""");
+
     [Fact]
     public void Signature_VerifiesOnlyExactBytes()
     {

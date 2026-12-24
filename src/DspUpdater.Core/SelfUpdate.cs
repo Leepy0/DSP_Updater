@@ -29,6 +29,21 @@ public static class Versions
 /// <summary>정식 릴리스의 DspUpdater.json (CI가 만들고 DspUpdater.json.sig로 서명)</summary>
 public sealed record UpdateManifest(Version Version, string File, string Sha256, long Size, string Page, string Notes, DateTimeOffset Published)
 {
+    /// <summary>이 버전만의 노트. 0.10.1까지의 릴리스에는 없음</summary>
+    public string VersionNotes { get; init; } = "";
+
+    /// <summary>이전 버전들의 '필수:' 줄</summary>
+    public IReadOnlyList<(Version Version, string Text)> Required { get; init; } = [];
+
+    /// <summary>
+    /// 지금 버전에서 올릴 때 보여 줄 노트: 건너뛴 버전의 '필수:' 줄 + 새 버전 노트.
+    /// Notes에는 지난 '필수:' 줄이 모두 들어 있음 (0.10.1 이하 프로그램은 Notes를 그대로 표시하므로)
+    /// </summary>
+    public string NotesFor(Version current) =>
+        VersionNotes.Length == 0
+            ? Notes
+            : string.Join("\n", Required.Where(r => r.Version > current && r.Version < Version).Select(r => r.Text).Append(VersionNotes));
+
     private static readonly Regex FileName = new("^[A-Za-z0-9._-]{1,64}\\.exe$", RegexOptions.CultureInvariant);
     private static readonly Regex Hex64 = new("^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant);
 
@@ -52,7 +67,11 @@ public sealed record UpdateManifest(Version Version, string File, string Sha256,
             string page = Str(m, "page");
             if (!page.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) page = $"https://github.com/{repo}/releases/tag/v{version.ToString(3)}";
             DateTimeOffset published = DateTimeOffset.TryParse(Str(m, "published"), out DateTimeOffset p) ? p : DateTimeOffset.MinValue;
-            return new UpdateManifest(version, file, sha.ToLowerInvariant(), size, page, Str(m, "notes"), published);
+            return new UpdateManifest(version, file, sha.ToLowerInvariant(), size, page, Str(m, "notes"), published)
+            {
+                VersionNotes = Str(m, "versionNotes").Trim(),
+                Required = RequiredLines(m),
+            };
         }
         catch (JsonException ex)
         {
@@ -76,6 +95,17 @@ public sealed record UpdateManifest(Version Version, string File, string Sha256,
         {
             return false;
         }
+    }
+
+    /// <summary>표시용 글이라 형식이 다른 항목은 건너뜀 (업데이트 자체를 막지 않음)</summary>
+    private static List<(Version, string)> RequiredLines(JsonElement m)
+    {
+        var list = new List<(Version, string)>();
+        if (!m.TryGetProperty("required", out JsonElement arr) || arr.ValueKind != JsonValueKind.Array) return list;
+        foreach (JsonElement e in arr.EnumerateArray())
+            if (Versions.TryParse(Str(e, "version"), out Version v) && Str(e, "text").Trim() is { Length: > 0 } text)
+                list.Add((v, text));
+        return list;
     }
 
     private static string Str(JsonElement e, string name) =>

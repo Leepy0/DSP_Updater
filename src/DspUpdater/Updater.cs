@@ -153,7 +153,7 @@ public static class Updater
         res.EnsureSuccessStatusCode();
         UpdateManifest m = UpdateManifest.Parse(await ReadLimitedAsync(res, 256 * 1024, ct), Repo);
         string tag = "v" + m.Version.ToString(3);
-        return new ReleaseInfo(m.Version, m.Notes, m.Page, $"{ReleasesPage}/download/{tag}/{m.File}", m.Size, m.Sha256,
+        return new ReleaseInfo(m.Version, m.NotesFor(CurrentVersion), m.Page, $"{ReleasesPage}/download/{tag}/{m.File}", m.Size, m.Sha256,
             $"{ReleasesPage}/download/{tag}/{m.File}.sha256", m.Published == DateTimeOffset.MinValue ? DateTimeOffset.Now : m.Published);
     }
 
