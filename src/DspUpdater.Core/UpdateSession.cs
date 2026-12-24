@@ -29,6 +29,9 @@ public sealed record UpdateOptions
     /// <summary>false면 이미지가 쓰는 섹터만 지움</summary>
     public bool EraseAll { get; init; } = true;
 
+    /// <summary>장치 내용이 같아도 건너뛰지 않고 네 섹터를 모두 지우고 처음부터 다시 씀 (EraseAll보다 우선)</summary>
+    public bool RewriteAll { get; init; }
+
     /// <summary>장치 응답을 기다리는 시간. null이면 제한 없음: 응답이 오거나 취소할 때까지 기다림 (연속 작업)</summary>
     public int? WaitDeviceSeconds { get; init; } = 60;
 
@@ -176,7 +179,7 @@ public sealed class UpdateSession
     {
         _sw.Restart();
         var chunks = PlanChunks();
-        int[] sectors = (_opt.EraseAll ? Enumerable.Range(0, 4) : _image.UsedSectors).ToArray();
+        int[] sectors = (_opt.EraseAll || _opt.RewriteAll ? Enumerable.Range(0, 4) : _image.UsedSectors).ToArray();
         Estimate(chunks.Sum(c => c.Words.Length), sectors.Length);
 
         int programmed = 0;
@@ -612,7 +615,8 @@ public sealed class UpdateSession
 
     /// <summary>
     /// 섹터별로 장치 CRC와 이미지(빈 곳은 0xFFFF) CRC를 비교해 지울 섹터를 고름. 지우기 전이라 장치는 그대로.
-    /// 하나라도 다르면 섹터 A(진입점)도 함께 지움: 중간에 끊겼을 때 옛 진입점으로 반쯤 쓴 펌웨어가 시작하지 않게
+    /// 하나라도 다르면 섹터 A(진입점)도 함께 지움: 중간에 끊겼을 때 옛 진입점으로 반쯤 쓴 펌웨어가 시작하지 않게.
+    /// RewriteAll이면 비교 결과는 기록만 하고(장치에 든 것이 파일과 같았는지 알 수 있게) 후보를 모두 지움
     /// </summary>
     private int[] PlanErase(int[] candidates, CancellationToken ct)
     {
@@ -625,8 +629,9 @@ public sealed class UpdateSession
             uint expected = Crc.Crc32Words(SectorImage(s));
             uint actual = _dev.Crc32(start, F2808.SectorWords, 15000, ct);
             if (actual != expected) differ.Add(s);
-            Log(LogLevel.Info, $"섹터 {name}: {(actual == expected ? "같음, 건너뜀" : "다름")}");
+            Log(LogLevel.Info, $"섹터 {name}: {(actual != expected ? "다름" : _opt.RewriteAll ? "같음, 다시 씀" : "같음, 건너뜀")}");
         }
+        if (_opt.RewriteAll) return candidates;
         if (differ.Count == 0) return [];
         const int a = 3;
         if (!differ.Contains(a)) differ.Add(a);
@@ -825,7 +830,7 @@ public sealed class UpdateSession
     public double EstimateSeconds()
     {
         if (_weights.Count == 0)
-            Estimate(PlanChunks().Sum(c => c.Words.Length), _opt.EraseAll ? 4 : _image.UsedSectors.Count);
+            Estimate(PlanChunks().Sum(c => c.Words.Length), _opt.EraseAll || _opt.RewriteAll ? 4 : _image.UsedSectors.Count);
         return _weights.Where(kv => kv.Key != UpdateStage.WaitDevice).Sum(kv => kv.Value);
     }
 
