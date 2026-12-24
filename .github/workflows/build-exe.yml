@@ -4,11 +4,20 @@ name: Build EXE
 # 정식 배포   → Release "vX.Y.Z" (Latest). 프로그램 자동 업데이트가 이것만 받음
 #   1) 태그 vX.Y.Z push, 또는
 #   2) Actions 탭 › Run workflow › '정식 배포' 체크 (csproj 버전으로 태그 · 릴리스 생성)
+# exe에 들어가지 않는 파일만 바뀐 PR · main push는 빌드하지 않음 (태그 push에는 paths-ignore가 적용되지 않음)
 on:
   pull_request:
+    paths-ignore: &no-exe
+      - 'docs/**'
+      - 'tools/**'
+      - '**/*.md'
+      - '.github/dependabot.yml'
+      - '.github/workflows/pages.yml'
+      - '.github/workflows/screenshot.yml'
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+    paths-ignore: *no-exe
   workflow_dispatch:
     inputs:
       release:
@@ -17,7 +26,8 @@ on:
         default: false
 
 concurrency:
-  group: build-exe-${{ github.ref }}
+  # 정식 배포는 따로 묶음: main 테스트 빌드를 기다리지 않고, 뒤이은 main 병합에 취소되지 않음
+  group: build-exe-${{ github.ref }}${{ inputs.release && '-release' || '' }}
   # 정식 배포는 도중에 취소하지 않음 (태그 · 릴리스 반쯤 만든 상태 방지)
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.release != true }}
 
@@ -25,9 +35,19 @@ permissions:
   contents: read
 
 jobs:
-  # 리눅스: Core 테스트 + 펌웨어 proto.c 호스트 시험(gcc, vectors.txt)
-  test-linux:
+  # 세 작업을 동시에 실행. 정식 배포 · dev 갱신은 셋 다 통과해야 진행
+  # 펌웨어 proto.c · kernel.c 호스트 시험 (gcc, vectors.txt)
+  test-firmware:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: tests/host/run.sh
+
+  # 프로토콜 · 이미지 변환 · 가상 장치 전체 업데이트 시험. exe가 도는 Windows에서만 실행
+  test:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
         with:
@@ -35,24 +55,25 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - name: Core 테스트
-        run: dotnet test tests/DspUpdater.Tests/DspUpdater.Tests.csproj -c Release
-      - name: 펌웨어 프레임 처리 호스트 시험
-        run: tests/host/run.sh
+      # 정식 배포는 실제 kernel.out 확인 필수
+      - name: Test
+        env:
+          DSPU_REQUIRE_FIRMWARE: ${{ (inputs.release || startsWith(github.ref, 'refs/tags/')) && '1' || '0' }}
+        run: dotnet test tests/DspUpdater.Tests/DspUpdater.Tests.csproj -c Release --logger "console;verbosity=normal"
 
   build:
     runs-on: windows-latest
     outputs:
       ver: ${{ steps.ver.outputs.ver }}
       channel: ${{ steps.ver.outputs.channel }}
-      exe: ${{ steps.ver.outputs.exe }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0   # 릴리스 노트용 이전 태그 조회
+          # 정식 배포만 전체 기록: 태그 중복 확인, 릴리스 노트용 이전 태그 조회
+          fetch-depth: ${{ (inputs.release || startsWith(github.ref, 'refs/tags/')) && '0' || '1' }}
           persist-credentials: false
 
       - uses: actions/setup-dotnet@v5
@@ -96,12 +117,6 @@ jobs:
           MSG="firmware/bin이 현재 펌웨어 원본과 다릅니다 (원본 $NOW / 빌드 $BUILT). firmware 워크플로 결과 커밋 필요"
           if [ "$CH" = "release" ]; then echo "::error::$MSG"; exit 1; fi
           echo "::warning::$MSG"
-
-      # 프로토콜 · 이미지 변환 · 가상 장치 전체 업데이트 시험 (정식 배포는 실제 kernel.out 확인 필수)
-      - name: Test
-        env:
-          DSPU_REQUIRE_FIRMWARE: ${{ steps.ver.outputs.channel == 'release' && '1' || '0' }}
-        run: dotnet test tests/DspUpdater.Tests/DspUpdater.Tests.csproj -c Release --logger "console;verbosity=normal"
 
       # .NET 런타임 포함(self-contained) 단일 exe: 설치 없이 실행
       - name: Publish
@@ -169,17 +184,13 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: ${{ steps.ver.outputs.exe }}
-          path: out/${{ steps.ver.outputs.exe }}
-
-      - uses: actions/upload-artifact@v5
-        with:
           name: release-files
           path: out/
+          compression-level: 0   # exe는 이미 압축됨
 
   # 릴리스 생성 · 갱신만 쓰기 권한
   release:
-    needs: [ test-linux, build ]
+    needs: [ test-firmware, test, build ]
     if: needs.build.outputs.channel == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:

@@ -1,5 +1,5 @@
 # 최신 릴리스 exe를 띄워 메인 · 메뉴 · 팝업 · 진행 · 실패 화면을 캡처 (Windows 러너용)
-param([string]$Exe, [string]$Out, [string]$Dir = "docs/screenshots")
+param([string]$Exe, [string]$Out, [string]$Dir = "shots")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @"
@@ -50,6 +50,16 @@ function HoverEl($e) {
   $r = $e.Current.BoundingRectangle
   [W]::Move([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
 }
+# 메뉴가 보일 때까지 기다림 (고정 대기 대신). 뒤의 2초는 포트 · 이전 결과 표시가 끝나는 시간
+function WaitApp($proc) {
+  $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "파일(F)")
+  for ($i = 0; $i -lt 120; $i++) {
+    $proc.Refresh()
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $AE::FromHandle($proc.MainWindowHandle).FindFirst($TS::Descendants, $c)) { Start-Sleep 2; return }
+    Start-Sleep -Milliseconds 250
+  }
+  throw "프로그램 창이 30초 안에 뜨지 않음"
+}
 function Key([string]$k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 400 }
 
 # 설정: 마지막 파일 + 없는 최근 파일 1개, 밝은 테마, 자동 확인 끔, 화면에 맞는 창
@@ -60,8 +70,7 @@ $missing = "C:\fw\old\app_2808_v1.out"
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
 
 $p = Start-Process $Exe -PassThru
-Start-Sleep 12
-$p.Refresh()
+WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "01-main"
@@ -123,8 +132,7 @@ Remove-Item "$set\logs" -Recurse -Force -ErrorAction SilentlyContinue
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
 $env:DSPU_DEMO = '1'
 $p = Start-Process $Exe -PassThru
-Start-Sleep 12
-$p.Refresh()
+WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "18-demo-port"
@@ -160,8 +168,7 @@ python tools/make_sample_out.py $out2 1
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
 $env:DSPU_DEMO_AGV = '83:12'
 $p = Start-Process $Exe -PassThru
-Start-Sleep 12
-$p.Refresh()
+WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "23-restart-history"
@@ -190,8 +197,7 @@ function StartDemo([string]$after) {
     ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
   $env:DSPU_DEMO = '1'
   $script:p = Start-Process $Exe -PassThru
-  Start-Sleep 12
-  $script:p.Refresh()
+  WaitApp $script:p
   [W]::SetForegroundWindow($script:p.MainWindowHandle) | Out-Null
   $script:win = $AE::FromHandle($script:p.MainWindowHandle)
 }
@@ -253,8 +259,7 @@ function StartWith([string]$folder, [string]$last) {
   @{ LastFile = $last; Recent = $last; FirmwareFolder = $folder; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
     ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
   $script:p = Start-Process $Exe -PassThru
-  Start-Sleep 12
-  $script:p.Refresh()
+  WaitApp $script:p
   [W]::SetForegroundWindow($script:p.MainWindowHandle) | Out-Null
   $script:win = $AE::FromHandle($script:p.MainWindowHandle)
 }
