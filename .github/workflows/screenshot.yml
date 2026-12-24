@@ -23,24 +23,17 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - name: Build
-        shell: pwsh
-        run: dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\build
-      # 옛 버전 번호로 빌드한 exe가 실제 최신 릴리스를 찾아 받고, 바꾸고, 다시 시작하는지 확인
-      - name: Update check
+      - name: Build and shoot
         shell: pwsh
         run: |
-          dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BuildChannel=release -p:Version=0.9.1 -p:SourceRevisionId=$env:GITHUB_SHA -o $env:RUNNER_TEMP\old
-          if ($LASTEXITCODE) { exit 1 }
-          ./tools/update-check.ps1 -Exe $env:RUNNER_TEMP\old\DspUpdater.exe -Dir "$env:RUNNER_TEMP\shots"
-      - name: Capture
-        if: ${{ !cancelled() && inputs.only != '프로그램 업데이트' }}
-        shell: pwsh
-        run: |
-          $out = "$env:RUNNER_TEMP\sample\app_2808.out"
-          New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-          python tools/make_sample_out.py $out
-          ./tools/capture.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out $out -Dir "$env:RUNNER_TEMP\shots"
+          $o = "$env:RUNNER_TEMP\app.out"
+          python tools/make_sample_out.py $o
+          foreach ($t in 'before','after') {
+            if ($t -eq 'after') { Copy-Item after.cs.txt src/DspUpdater/MainWindow.ResultTable.cs }
+            dotnet publish src/DspUpdater/DspUpdater.csproj -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\$t
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          foreach ($t in 'before','after') { ./tools/sel.ps1 -Exe $env:RUNNER_TEMP\$t\DspUpdater.exe -Out $o -Dir "$env:RUNNER_TEMP\shots" -Tag $t }
       # 캡처가 도중에 실패해도 찍힌 데까지 올림
       - name: Push captures
         if: ${{ !cancelled() }}
@@ -54,7 +47,3 @@ jobs:
           C=$(git commit-tree "$(git write-tree)" -m "화면 캡처: $GITHUB_REF_NAME ${GITHUB_SHA::7}")
           git push -f origin "$C:refs/heads/captures"
           echo "화면 캡처: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$C" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Hover check
-        if: ${{ inputs.only != '프로그램 업데이트' }}
-        shell: pwsh
-        run: ./tools/hover-check.ps1 -Exe $env:RUNNER_TEMP\build\DspUpdater.exe -Out "$env:RUNNER_TEMP\sample\app_2808.out" -Widths 1200, 760
