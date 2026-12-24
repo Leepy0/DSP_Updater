@@ -92,7 +92,7 @@ public partial class MainWindow
             quick.Add(b);
             return b;
         }
-        var search = new TextBox { Width = 180, MinHeight = 40, Margin = gap, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "TYPE, ID, 파일 이름 검색 (Ctrl+F)" };
+        var search = new TextBox { Width = 168, MinHeight = 40, Margin = gap, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "TYPE, ID, 파일 이름 검색 (Ctrl+F)" };
         top.Children.Add(mode);
         top.Children.Add(scope);
         top.Children.Add(Quick("오늘", () => SetRange(DateTime.Today, DateTime.Today)));
@@ -128,13 +128,18 @@ public partial class MainWindow
             SelectionMode = DataGridSelectionMode.Extended, Margin = new Thickness(16, 0, 16, 0), RowHeight = 32,
         };
         Style? headerBase = grid.TryFindResource(typeof(DataGridColumnHeader)) as Style;
-        var mono = new FontFamily("Cascadia Mono, Consolas");
         VirtualizingPanel.SetIsVirtualizing(grid, true);
         VirtualizingPanel.SetVirtualizationMode(grid, VirtualizationMode.Recycling);
         Grid.SetRow(grid, 1);
         root.Children.Add(grid);
 
-        DataGridTextColumn Col(string header, string path, string? sort = null, double width = double.NaN, bool right = false, bool fixedWidth = false)
+        // 제목 칸은 오른쪽에 정렬 화살표 자리(13)가 있어 가운데가 왼쪽으로 치우침: 절반만큼 옮겨 값과 맞춤
+        var centeredHeader = new FrameworkElementFactory(typeof(TextBlock));
+        centeredHeader.SetBinding(TextBlock.TextProperty, new Binding());
+        centeredHeader.SetValue(UIElement.RenderTransformProperty, new TranslateTransform(6.5, 0));
+        var centeredTemplate = new DataTemplate { VisualTree = centeredHeader };
+
+        DataGridTextColumn Col(string header, string path, string? sort = null, double width = double.NaN, bool left = false, bool code = false)
         {
             var c = new DataGridTextColumn
             {
@@ -146,15 +151,16 @@ public partial class MainWindow
             var st = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
             st.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
             st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-            st.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(8, 0, 12, 0)));
-            if (right) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
-            // 시각 · CRC는 고정폭: 세로로 훑을 때 자릿수가 맞게
-            if (fixedWidth) st.Setters.Add(new Setter(TextBlock.FontFamilyProperty, mono));
+            st.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(8, 0, 8, 0)));
+            if (code) st.Setters.Add(new Setter(TextBlock.FontFamilyProperty, grid.FindResource("CodeFont")));
             c.ElementStyle = st;
-            if (right)
+            // 파일 이름만 왼쪽, 나머지는 제목과 값 모두 가운데
+            if (!left)
             {
+                st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Center));
                 var hs = new Style(typeof(DataGridColumnHeader), headerBase);
-                hs.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Right));
+                hs.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+                hs.Setters.Add(new Setter(ContentControl.ContentTemplateProperty, centeredTemplate));
                 c.HeaderStyle = hs;
             }
             return c;
@@ -210,26 +216,26 @@ public partial class MainWindow
         {
             SaveColumns();
             grid.Columns.Clear();
-            // 960 폭 창에 가로 스크롤 없이 들어가게: 시각은 Segoe UI 숫자(같은 폭)로, CRC만 고정폭
+            // 960 폭 창에 가로 스크롤 없이 들어가게: CRC만 고정폭 글꼴
             if (perAgv)
             {
-                grid.Columns.Add(Col("TYPE", "AgvType", width: 80, right: true));
-                grid.Columns.Add(Col("ID", "AgvId", width: 64, right: true));
-                grid.Columns.Add(Col("최근 .out 파일", "File"));
-                grid.Columns.Add(Col("CRC32", "Crc", width: 120, fixedWidth: true));
+                grid.Columns.Add(Col("TYPE", "AgvType", width: 80));
+                grid.Columns.Add(Col("ID", "AgvId", width: 64));
+                grid.Columns.Add(Col("최근 .out 파일", "File", left: true));
+                grid.Columns.Add(Col("CRC32", "Crc", width: 120, code: true));
                 grid.Columns.Add(Col("현재 파일과", "Match", width: 120));
                 grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 140));
                 grid.Columns.Add(Col("결과", "Result", width: 64));
-                grid.Columns.Add(Col("횟수", "Count", width: 64, right: true));
+                grid.Columns.Add(Col("횟수", "Count", width: 64));
             }
             else
             {
                 grid.Columns.Add(Col("업데이트 시각", "AtText", "At", 140));
                 grid.Columns.Add(Col("결과", "Result", width: 64));
-                grid.Columns.Add(Col("TYPE", "AgvType", width: 80, right: true));
-                grid.Columns.Add(Col("ID", "AgvId", width: 64, right: true));
-                grid.Columns.Add(Col(".out 파일", "File"));
-                grid.Columns.Add(Col("CRC32", "Crc", width: 120, fixedWidth: true));
+                grid.Columns.Add(Col("TYPE", "AgvType", width: 80));
+                grid.Columns.Add(Col("ID", "AgvId", width: 64));
+                grid.Columns.Add(Col(".out 파일", "File", left: true));
+                grid.Columns.Add(Col("CRC32", "Crc", width: 120, code: true));
                 grid.Columns.Add(Col("내용", "Detail"));
                 grid.Columns.Add(Col("파일 시각", "FileTimeText", "FileTime", 120));
             }

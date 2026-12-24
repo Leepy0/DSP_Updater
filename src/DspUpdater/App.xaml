@@ -31,8 +31,14 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <!-- 글꼴 2개, 모두 Windows 기본 글꼴.
+             UiFont: 화면 전체. 영문·숫자는 Segoe UI(숫자 폭이 모두 같음), 한글은 맑은 고딕.
+             Segoe UI Variable은 1만 폭이 좁아 표가 들쭉날쭉하고, 맑은 고딕은 경로의 \를 ₩로 그려서 앞에 두지 않음
+             CodeFont: CRC32만. 16진수의 A~F까지 폭이 같아야 해서 고정폭 -->
+        <FontFamily x:Key="UiFont">Segoe UI, Malgun Gothic</FontFamily>
+        <FontFamily x:Key="CodeFont">Consolas</FontFamily>
         <Style x:Key="Mono" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+            <Setter Property="FontFamily" Value="{StaticResource CodeFont}" />
             <Setter Property="FontSize" Value="12" />
         </Style>
 
@@ -51,7 +57,7 @@
                     <ColumnDefinition Width="48" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="{Binding Time}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Grid.Column="1" Text="{Binding LevelText}" FontSize="12" FontWeight="SemiBold">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -92,7 +98,7 @@
                         <ColumnDefinition Width="140" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Entry.TimeText}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{Binding Entry.TimeText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     <!-- 상태색은 아이콘에만, 글자는 기본색 (밝은 테마 12px에서도 읽히게) -->
                     <TextBlock x:Name="ResIcon" Grid.Column="1" Text="{Binding Entry.ResultIcon}" Style="{StaticResource Icon}" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

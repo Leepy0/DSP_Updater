@@ -4,7 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:DspUpdater"
         Title="DSP Updater" Width="1040" Height="720" MinWidth="880" MinHeight="480"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        FontFamily="{StaticResource UiFont}" FontSize="14"
         UseLayoutRounding="True"
         AllowDrop="True" PreviewDragEnter="OnDragEnter" PreviewDragOver="OnDragOver" PreviewDragLeave="OnDragLeave" PreviewDrop="OnDrop"
         WindowStartupLocation="CenterScreen">

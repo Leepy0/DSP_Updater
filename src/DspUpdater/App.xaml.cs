@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -23,6 +24,11 @@ public partial class App : Application
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) =>
         {
             if (s is Window w) ApplyTitleBar(w);
+        }));
+        // 도움말 풍선은 창의 글꼴을 물려받지 않으므로 따로 맞춤
+        EventManager.RegisterClassHandler(typeof(ToolTip), ToolTip.OpenedEvent, new RoutedEventHandler((s, _) =>
+        {
+            if (s is ToolTip t) t.SetResourceReference(Control.FontFamilyProperty, "UiFont");
         }));
         DispatcherUnhandledException += OnUnhandledException;
         // 작업 스레드 · 포트 내부 스레드 예외: 프로세스가 끝나더라도 원인은 남김
