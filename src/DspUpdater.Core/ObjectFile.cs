@@ -62,7 +62,9 @@ public static class ObjectFile
             int h = hdr + i * 48;
             if (h + 48 > d.Length) throw new InvalidDataException(".out 파일 잘림 (섹션 헤더)");
             string name = CoffName(d, h, strTab);
-            uint paddr = U32(d, h + 8);
+            // 헤더의 첫 주소(+8, physical)는 실행 주소, 둘째(+12, virtual)는 적재 주소. 보통 같지만
+            // LOAD = FLASH, RUN = RAM 섹션(ramfuncs)은 다름: 플래시에는 적재 주소에 써야 앱이 부팅 때 RAM으로 복사함
+            uint load = U32(d, h + 12);
             uint sizeWords = U32(d, h + 16);
             uint raw = U32(d, h + 20);
             uint sflags = U32(d, h + 40);
@@ -70,7 +72,7 @@ public static class ObjectFile
             if ((sflags & (StypDsect | StypNoload | StypCopy | StypBss)) != 0) continue;
             long bytes = sizeWords * 2L;
             if (raw + bytes > d.Length || bytes > int.MaxValue) throw new InvalidDataException($".out 파일 잘림 (섹션 {name})");
-            list.Add(new LoadSection(name, paddr, Words(d, (int)raw, (int)sizeWords)));
+            list.Add(new LoadSection(name, load, Words(d, (int)raw, (int)sizeWords)));
         }
         return (list, entry, "COFF");
     }
@@ -126,8 +128,9 @@ public static class ObjectFile
     private static ushort U16(byte[] d, int o) => BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(o));
     private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
 
-    /// <summary>테스트용: 섹션 목록으로 최소 COFF2 실행 파일을 만든다</summary>
-    public static byte[] BuildCoff(IEnumerable<(string Name, uint Address, ushort[] Words, uint Flags)> sections, uint entry)
+    /// <summary>테스트용: 섹션 목록으로 최소 COFF2 실행 파일을 만든다. runAddress: 실행 주소가 적재 주소와 다른 섹션</summary>
+    public static byte[] BuildCoff(IEnumerable<(string Name, uint Address, ushort[] Words, uint Flags)> sections, uint entry,
+                                   IReadOnlyDictionary<string, uint>? runAddress = null)
     {
         var secs = sections.ToList();
         int hdr = 22 + 28;
@@ -143,7 +146,7 @@ public static class ObjectFile
         {
             var name = new byte[8];
             Encoding.ASCII.GetBytes(s.Name, 0, Math.Min(8, s.Name.Length), name, 0);
-            bw.Write(name); bw.Write(s.Address); bw.Write(s.Address); bw.Write((uint)s.Words.Length);
+            bw.Write(name); bw.Write(runAddress?.GetValueOrDefault(s.Name, s.Address) ?? s.Address); bw.Write(s.Address); bw.Write((uint)s.Words.Length);
             bool hasData = (s.Flags & StypBss) == 0 && s.Words.Length > 0;
             bw.Write(hasData ? (uint)raw : 0u); bw.Write(0); bw.Write(0); bw.Write(0); bw.Write(0);
             bw.Write(s.Flags); bw.Write((ushort)0); bw.Write((ushort)0);
