@@ -100,6 +100,18 @@ public class ImageTests
     }
 
     [Fact]
+    public void CoffOut_WritesRamfuncsAtLoadAddress()
+    {
+        // LOAD = FLASH, RUN = RAML0 (InitFlash): 빠지면 앱이 부팅 때 빈 플래시(0xFFFF)를 RAM으로 복사해 실행함
+        FirmwareImage img = FirmwareImage.FromBytes(TestImages.CoffWithRamfuncs());
+        Assert.Equal((ushort)0x7622, img.WordAt(0x3F0360));
+        Assert.Equal((ushort)0x0006, img.WordAt(0x3F0362));
+        Assert.Null(img.WordAt(0x8000));
+        Assert.Empty(img.Skipped);
+        Assert.DoesNotContain(img.Validate(), i => i.IsError);
+    }
+
+    [Fact]
     public void CoffOut_RejectsOtherTarget()
     {
         byte[] coff = ObjectFile.BuildCoff(new (string, uint, ushort[], uint)[] { (".text", 0x3E8000, new ushort[] { 1 }, 0x20) }, 0);
@@ -163,6 +175,22 @@ public class SessionTests
         Assert.Equal(115200, r.Baud);
         Assert.Equal(4, dev.EraseCount);
         AssertFlashMatches(dev, img);
+    }
+
+    [Fact]
+    public void RamfuncsMissingOnDevice_IsRewritten()
+    {
+        // v0.9.1까지는 ramfuncs를 빼고 썼음: 같은 .out으로 다시 업데이트하면 '이미 같은 펌웨어'로 넘어가지 않고 채워야 함
+        LoaderSet loaders = TestImages.Loaders();
+        FirmwareImage image = FirmwareImage.FromBytes(TestImages.CoffWithRamfuncs());
+        var opt = new UpdateOptions();
+        var dev = new SimulatedDevice(loaders.Stage1.Entry, loaders.Kernel.Entry, opt.OscMHz, opt.RomBaud);
+        for (uint a = F2808.FlashStart; a <= F2808.FlashEnd; a++)
+            dev.Flash[a - F2808.FlashStart] = a is >= 0x3F0360 and <= 0x3F0362 ? (ushort)0xFFFF : image.WordAt(a) ?? 0xFFFF;
+        UpdateResult r = new UpdateSession(dev, loaders, image, opt).Run(CancellationToken.None);
+        Assert.False(r.Unchanged);
+        Assert.Contains('B', r.ErasedSectors!);
+        AssertFlashMatches(dev, image);
     }
 
     [Fact]
@@ -273,6 +301,14 @@ public class SessionTests
 
 internal static class TestImages
 {
+    /// <summary>플래시에 적재하고 RAM에서 실행하는 ramfuncs가 있는 .out (AGV 앱과 같은 배치)</summary>
+    public static byte[] CoffWithRamfuncs() => ObjectFile.BuildCoff(
+    [
+        (".text", 0x3E8000, new ushort[] { 0x1111, 0x2222, 0x3333 }, 0x20),
+        ("ramfuncs", 0x3F0360, new ushort[] { 0x7622, 0x8F00, 0x0006 }, 0x20),
+        ("codestart", 0x3F7FF6, new ushort[] { 0x007E, 0x8000 }, 0x20),
+    ], 0x3F7FF6, new Dictionary<string, uint> { ["ramfuncs"] = 0x8000 });
+
     public static LoaderSet Loaders()
     {
         var cfg = new ushort[64];
