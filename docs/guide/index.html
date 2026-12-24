@@ -28,6 +28,8 @@ nav a{display:flex;align-items:center;min-height:44px;padding:0 18px;border:1px 
 nav a:hover{background:#ffc814;color:#101418}
 nav a:focus-visible{outline-color:#1257c0}
 small a{color:inherit}
+.pair{gap:28px}.pair li{position:relative}.pair li+li::before{content:"";position:absolute;z-index:1;left:-14px;top:40%;width:72px;height:72px;transform:translate(-50%,-50%);border-radius:50%;border:4px solid var(--bg);background:#ffc814 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101418' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6'/%3E%3C/svg%3E") center/40px no-repeat}
+.new{display:flex;align-items:center;gap:14px;margin:20px 0 0;padding:14px 18px;border:1px solid var(--line);border-radius:10px;font-size:20px;font-weight:700}.new img{width:44px;height:44px;border:0;border-radius:0}
 table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:18px;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
 th,td{padding:13px 14px;border:1px solid var(--line);text-align:center}
 tr>:first-child{width:19%;text-align:left;font-weight:700}
@@ -38,14 +40,14 @@ tbody tr:first-child b{font-size:26px}
 .sub{display:block;margin-top:2px;font-size:.78em}
 .bar{display:block;height:8px;margin-top:8px;background:light-dark(#e3e8f0,#26324b)}.bar span{display:block;height:100%;background:light-dark(#1257c0,#6ea8ff)}
 small{display:block;margin-top:20px;font-size:14px;opacity:.75}
-@media(min-width:900px){.four{grid-template-columns:repeat(4,minmax(0,1fr))}.three,.focus{grid-template-columns:repeat(3,minmax(0,1fr))}.focus li:first-child{grid-area:1/1/3/3}.five{grid-template-columns:repeat(6,minmax(0,1fr))}.five li{grid-column:span 2}.five li:nth-child(n+4){grid-column:span 3}}
-@media(min-width:561px) and (max-width:899px){.five li:last-child,.three li:last-child:nth-child(odd),.focus li:first-child{grid-column:span 2}}
-@media(max-width:560px){table{font-size:14px}th,td{padding:10px 5px}tr>:first-child{width:21%}thead th{font-size:14px}tbody tr:first-child b{font-size:18px}ol,ul{grid-template-columns:minmax(0,1fr)}.get a{width:100%;justify-content:center}}
+@media(min-width:900px){.four{grid-template-columns:repeat(4,minmax(0,1fr))}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.five{grid-template-columns:repeat(6,minmax(0,1fr))}.five li{grid-column:span 2}.five li:nth-child(n+4){grid-column:span 3}}
+@media(min-width:561px) and (max-width:899px){.five li:last-child,.three li:last-child:nth-child(odd){grid-column:span 2}}
+@media(max-width:560px){.pair li+li::before{left:88%;top:-14px;width:60px;height:60px;transform:translate(-50%,-50%) rotate(90deg)}.new{font-size:17px}table{font-size:14px}th,td{padding:10px 5px}tr>:first-child{width:21%}thead th{font-size:14px}tbody tr:first-child b{font-size:18px}ol,ul{grid-template-columns:minmax(0,1fr)}.get a{width:100%;justify-content:center}}
 </style></head><body>
 <header><video id="v" src="guide.mp4?v=1224f" poster="poster.jpg?v=1224f" muted loop playsinline controls preload="auto" aria-label="사용법 강의 영상, 14.5초"></video></header>
 <div class="get"><div><h1>DSP Updater 사용법</h1>
 <a href="https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe" target="_blank" rel="noopener"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3v13M7 11l6 6 6-6M4 23h18"/></svg>최신 버전 받기</a></div></div>
-<nav><a href="#update">업데이트</a><a href="#batch">연속 작업</a><a href="#parameters">파라미터</a><a href="#more">결과 표</a><a href="#compare">비교</a></nav>
+<nav><a href="#update">업데이트</a><a href="#batch">연속 작업</a><a href="#parameters">파라미터</a><a href="#more">기록</a><a href="#compare">비교</a></nav>
 <main>
 <h2 id="install">설치</h2>
 <ol class="four">
@@ -81,12 +83,12 @@ small{display:block;margin-top:20px;font-size:14px;opacity:.75}
 <li><img src="pre-2.webp?v=1224f" width="1200" height="900" loading="lazy" alt="2. 바꿀 값만 입력 후 저장, 빈 칸은 장치 값 유지, AGV ID 제외"></li>
 <li><img src="pre-3.webp?v=1224f" width="1200" height="900" loading="lazy" alt="3. 업데이트 후 파라미터 적용 선택 후 시작, 업데이트마다 자동 저장"></li>
 </ol>
-<h2 id="more">기타 기능</h2>
-<ol class="focus">
-<li><img src="etc-1.webp?v=1224f" width="1200" height="900" loading="lazy" alt="결과 표 (Ctrl+T): AGV ID별 펌웨어, 업데이트 시각, 결과, 소요 시간 자동 기록"></li>
-<li><img src="etc-2.webp?v=1224f" width="1200" height="900" loading="lazy" alt="기존: 다수 AGV 업데이트 시 ID 수기 기록으로 추적"></li>
-<li><img src="etc-3.webp?v=1224f" width="1200" height="900" loading="lazy" alt="신규 버전 업데이트 자동 적용 지원"></li>
+<h2 id="more">업데이트 기록</h2>
+<ol class="pair">
+<li><img src="log-1.webp?v=1224g" width="1200" height="900" loading="lazy" alt="기존: 업데이트한 AGV의 TYPE, ID를 종이에 수기 기록"></li>
+<li><img src="log-2.webp?v=1224g" width="1200" height="900" loading="lazy" alt="지금: 결과 표 (Ctrl+T), 같은 AGV의 TYPE, ID, 펌웨어, 시각, 결과 자동 기록"></li>
 </ol>
+<p class="new"><img src="icon.svg" alt="" width="44" height="44">신규 버전 업데이트 자동 적용 지원</p>
 <h2 id="compare">방식 비교</h2>
 <table>
 <thead><tr><th scope="col">항목</th><th scope="col">DSP Updater</th><th scope="col">SDFlash</th><th scope="col">SDS 200i</th></tr></thead>
