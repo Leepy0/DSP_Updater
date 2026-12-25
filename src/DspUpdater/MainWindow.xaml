@@ -308,7 +308,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <CheckBox x:Name="ParamAfterCheck" MinHeight="40" VerticalAlignment="Center" Click="OnParamAfterCheck" Content="업데이트시 자동 적용"
+                                <CheckBox x:Name="ParamAfterCheck" MinHeight="40" Padding="8,0,0,0" VerticalContentAlignment="Center" Click="OnParamAfterCheck" Content="업데이트시 자동 적용"
                                           ToolTip="업데이트가 끝날 때마다 미리 정한 값을 장치에 저장, 나머지 값은 그대로" />
                                 <Button x:Name="ParametersButton" Grid.Column="1" Content="수동 변경…" MinHeight="40" Padding="12,8" Margin="8,0,0,0" Click="OnParameters"
                                         AutomationProperties.Name="파라미터 수동 변경" ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정 (Ctrl+E)" />

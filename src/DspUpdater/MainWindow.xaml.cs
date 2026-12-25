@@ -436,7 +436,8 @@ public partial class MainWindow : Window
         RecentMenu.Items.Clear();
         foreach (RecentItem r in items)
         {
-            var mi = new MenuItem { Header = r.Name, Tag = r.Path, ToolTip = r.Path };
+            // 메뉴 글자에서 _ 하나는 바로 가기 표시라 사라짐: 파일 이름의 _는 두 번 써야 보임
+            var mi = new MenuItem { Header = r.Name.Replace("_", "__"), Tag = r.Path, ToolTip = r.Path };
             mi.Click += OnRecentClick;
             RecentMenu.Items.Add(mi);
         }
