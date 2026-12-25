@@ -55,8 +55,8 @@ public partial class ParameterWindow : Window
         _preset = preset;
         _words = [];
         _log = log;
-        Title = "업데이트 후 적용할 값";
-        DeviceText.Text = "업데이트 후 적용할 값";
+        Title = "업데이트시 자동 적용할 값";
+        DeviceText.Text = "업데이트시 자동 적용할 값";
         NoteText.Text = (preset.NewApp ? "새 앱" : "레거시 앱") + " 기준 이름과 범위, AGV ID는 장치마다 달라 제외";
         BackupButton.Visibility = Visibility.Collapsed;
         UndoButton.Content = "모두 비우기";

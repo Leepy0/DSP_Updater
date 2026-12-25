@@ -34,7 +34,7 @@ public partial class MainWindow
         if (w.NewPreset == null) return false;
         _preset = w.NewPreset;
         _settings.Set("ParamPreset", _preset.ToText());
-        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트 후 적용할 값: {string.Join(", ", _preset.Texts)}" : "업데이트 후 적용할 값 비움");
+        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트시 자동 적용할 값: {string.Join(", ", _preset.Texts)}" : "업데이트시 자동 적용할 값 비움");
         return true;
     }
 

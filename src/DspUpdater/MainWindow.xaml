@@ -87,9 +87,9 @@
                     <Separator />
                     <MenuItem Header="끝내기(_X)" Click="OnExit" />
                 </MenuItem>
-                <!-- 연속 작업, 업데이트 후 파라미터 적용, 포트 다시 찾기는 메인 화면에 있으므로 메뉴에 겹쳐 두지 않음 -->
+                <!-- 연속 작업, 파라미터 자동 적용, 포트 다시 찾기는 메인 화면에 있으므로 메뉴에 겹쳐 두지 않음 -->
                 <MenuItem Header="장치(_D)">
-                    <MenuItem x:Name="ParametersMenu" Header="파라미터 읽기, 수정(_E)…" InputGestureText="Ctrl+E" Click="OnParameters"
+                    <MenuItem x:Name="ParametersMenu" Header="파라미터 수동 변경(_E)…" InputGestureText="Ctrl+E" Click="OnParameters"
                               ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정" />
                     <MenuItem Header="펌웨어 처음부터 다시 쓰기(_W)" InputGestureText="Ctrl+F5" Command="{x:Static local:MainWindow.RewriteCommand}"
                               ToolTipService.ShowOnDisabled="True"
@@ -295,23 +295,29 @@
                     </StackPanel>
 
                     <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
-                    <!-- 파라미터: 업데이트에 이어 넣을 값(펌웨어와 함께 장치에 들어가므로 여기), 파라미터만 따로 고치기 -->
+                    <!-- 파라미터: 제목 아래 세로선으로 묶은 두 가지. 업데이트에 이어 자동으로 넣기(정한 값은 바로 아래), 펌웨어는 두고 값만 직접 바꾸기 -->
                     <StackPanel x:Name="ParamPanel" Margin="{StaticResource PanePadding}" SizeChanged="OnLeftPaneSizeChanged">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="파라미터" Style="{StaticResource Caption}" VerticalAlignment="Center" />
-                            <Button x:Name="ParametersButton" Grid.Column="1" Content="읽기, 수정…" MinHeight="40" Padding="12,8" Click="OnParameters"
-                                    AutomationProperties.Name="파라미터 읽기, 수정" ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정 (Ctrl+E)" />
-                        </Grid>
-                        <CheckBox x:Name="ParamAfterCheck" MinHeight="32" Margin="0,4,0,0" Click="OnParamAfterCheck" Content="업데이트 후 정한 값 적용"
-                                  ToolTip="업데이트가 끝날 때마다 미리 정한 값을 장치에 저장, 나머지 값은 그대로" />
-                        <Button x:Name="PresetLink" Style="{StaticResource LinkButton}" Click="OnEditPreset" HorizontalAlignment="Left" Margin="20,0,0,0"
-                                AutomationProperties.Name="적용할 값 정하기">
-                            <TextBlock x:Name="PresetLinkText" TextTrimming="CharacterEllipsis" />
-                        </Button>
+                        <TextBlock Text="파라미터" Style="{StaticResource Body}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <Border BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" BorderThickness="2,0,0,0" Margin="4,0,0,0" Padding="12,0,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <CheckBox x:Name="ParamAfterCheck" MinHeight="40" VerticalAlignment="Center" Click="OnParamAfterCheck" Content="업데이트시 자동 적용"
+                                          ToolTip="업데이트가 끝날 때마다 미리 정한 값을 장치에 저장, 나머지 값은 그대로" />
+                                <Button x:Name="ParametersButton" Grid.Column="1" Content="수동 변경…" MinHeight="40" Padding="12,8" Margin="8,0,0,0" Click="OnParameters"
+                                        AutomationProperties.Name="파라미터 수동 변경" ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정 (Ctrl+E)" />
+                                <Button x:Name="PresetLink" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource LinkButton}" Click="OnEditPreset" HorizontalAlignment="Left" Margin="20,0,0,0"
+                                        AutomationProperties.Name="적용할 값 정하기">
+                                    <TextBlock x:Name="PresetLinkText" TextTrimming="CharacterEllipsis" />
+                                </Button>
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
