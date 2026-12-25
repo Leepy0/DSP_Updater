@@ -494,32 +494,72 @@
                 </Border>
             </Grid>
 
-            <!-- 작업 완료 리스트: 버튼을 누르면 창을 오른쪽으로 넓혀 표시 (MainWindow.DoneList.cs) -->
+            <!-- 작업 완료 리스트: 버튼을 누르면 창을 오른쪽으로 넓혀 표시 (MainWindow.DoneList.cs). 위는 왼쪽 칸 제목, 아래는 결과 기록과 같은 모양 -->
             <Grid x:Name="DonePanel" Grid.Column="2" Width="360" Margin="1,0,0,0" Visibility="Collapsed"
                   Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="1" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Grid Margin="16,8,8,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,8,8,0">
-                        <TextBlock Text="작업 완료 리스트" Style="{StaticResource Body}" FontWeight="SemiBold" />
+                <Grid>
+                    <StackPanel Margin="{StaticResource PanePadding}">
+                        <TextBlock Text="작업 완료 리스트" Style="{StaticResource Caption}" Margin="0,0,48,8" />
+                        <TextBlock x:Name="DoneCount" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="DoneFile" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="DoneCount" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                        <TextBlock x:Name="DoneNote" Style="{StaticResource Caption}" Margin="0,4,0,0" />
                     </StackPanel>
-                    <Button Grid.Column="1" Width="40" MinHeight="40" VerticalAlignment="Top" Background="Transparent" BorderThickness="0" Click="OnToggleDoneList"
-                            AutomationProperties.Name="작업 완료 리스트 닫기" ToolTip="닫기">
+                    <Button Width="40" MinHeight="40" Margin="0,8,8,0" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent" BorderThickness="0"
+                            Click="OnToggleDoneList" AutomationProperties.Name="작업 완료 리스트 닫기" ToolTip="닫기">
                         <TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="14" />
                     </Button>
                 </Grid>
-                <DataGrid x:Name="DoneGrid" Grid.Row="1" Margin="8,0,8,8" RowHeight="32" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
-                          CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeRows="False"
-                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Extended"
-                          AutomationProperties.Name="작업 완료 리스트" />
+                <Border Grid.Row="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                <Grid Grid.Row="2" Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- 칸 이름: 열 너비와 좌우 여백은 아래 목록의 줄과 같게 -->
+                    <Grid x:Name="DoneHeader" Margin="25,12,25,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="56" />
+                            <ColumnDefinition Width="80" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="64" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="ID" Style="{StaticResource Caption}" />
+                        <TextBlock Grid.Column="1" Text="TYPE" Style="{StaticResource Caption}" />
+                        <TextBlock Grid.Column="2" Text="완료 시각" Style="{StaticResource Caption}" />
+                        <TextBlock Grid.Column="3" Text="소요 시간" Style="{StaticResource Caption}" TextAlignment="Right" />
+                    </Grid>
+                    <ListBox x:Name="DoneItems" Grid.Row="1" SelectionMode="Extended" BorderThickness="0" Background="Transparent" Padding="12,0,12,8"
+                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="OnDoneListKey"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             AutomationProperties.Name="작업 완료 리스트">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ToolTip="{Binding Tip}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="56" />
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="64" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Id}" FontSize="12" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Type}" FontSize="12" />
+                                    <TextBlock x:Name="AtText" Grid.Column="2" Text="{Binding AtText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding SecondsText}" FontSize="12" TextAlignment="Right" />
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                        <Setter TargetName="AtText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
             </Grid>
         </Grid>
 

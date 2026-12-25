@@ -97,7 +97,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         LogList.ItemsSource = _results;
-        InitDoneList();
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnShowTable(this, new RoutedEventArgs())), Key.T, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnParameters(this, new RoutedEventArgs())), Key.E, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(ChooseFolder), Key.O, ModifierKeys.Control | ModifierKeys.Shift));

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using DspUpdater.Core;
@@ -22,17 +22,16 @@ public partial class MainWindow
 
     private bool DoneListOpen => DonePanel.Visibility == Visibility.Visible;
 
-    /// <summary>리스트 한 줄</summary>
-    public sealed record DoneRow(int Id, int Type, string AtText, string SecondsText);
-
-    private void InitDoneList()
+    /// <summary>리스트 한 줄 (날짜와 시간 형식은 결과 기록과 같게)</summary>
+    public sealed record DoneRow(DoneAgv Agv)
     {
-        DoneGrid.Columns.Add(TableColumn(DoneGrid, "ID", "Id", width: 48));
-        DoneGrid.Columns.Add(TableColumn(DoneGrid, "TYPE", "Type", width: 64));
-        DataGridTextColumn at = TableColumn(DoneGrid, "완료 시각", "AtText");
-        at.MinWidth = 120;      // 세로 스크롤 막대가 생겨도 가로 스크롤 없이
-        DoneGrid.Columns.Add(at);
-        DoneGrid.Columns.Add(TableColumn(DoneGrid, "소요(초)", "SecondsText", width: 80));
+        public int Id => Agv.Id;
+        public int Type => Agv.Type;
+        public string AtText => Agv.At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+        public string SecondsText => Agv.Seconds is double s ? s.ToString("0.0", CultureInfo.InvariantCulture) + "초" : "–";
+        public string Tip => $"TYPE {Type} · ID {Id}\n완료 {Agv.At:yyyy-MM-dd HH:mm:ss}";
+        /// <summary>화면 읽기 프로그램이 읽는 줄</summary>
+        public override string ToString() => $"ID {Id}, TYPE {Type}, 완료 {AtText}, 소요 {SecondsText}";
     }
 
     private void OnToggleDoneList(object sender, RoutedEventArgs e)
@@ -64,7 +63,7 @@ public partial class MainWindow
         Rect b = BoundsWithoutDoneList();
         bool moveBack = _doneShift > 0 && b.Left != NormalBounds().Left;
         DonePanel.Visibility = Visibility.Collapsed;
-        DoneGrid.ItemsSource = null;
+        DoneItems.ItemsSource = null;
         MinWidth = _baseMinWidth;
         Width = Math.Max(MinWidth, b.Width);
         if (moveBack) Left = b.Left;
@@ -100,10 +99,12 @@ public partial class MainWindow
         if (!DoneListOpen) return;
         if (_image == null)
         {
-            DoneFile.Text = "선택한 파일 없음";
+            DoneCount.Text = "선택한 파일 없음";
+            DoneFile.Text = "";
             DoneFile.ToolTip = null;
-            DoneCount.Text = "펌웨어 파일을 선택하면 표시";
-            DoneGrid.ItemsSource = null;
+            ShowDoneNote("펌웨어 파일을 선택하면 표시");
+            DoneItems.ItemsSource = null;
+            DoneHeader.Visibility = Visibility.Collapsed;
             return;
         }
         uint crc = _image.Crc32;
@@ -114,10 +115,35 @@ public partial class MainWindow
         var (rows, unknown) = DoneList.Build(ok.Select(r => (r.At, r.AgvType, r.AgvId, r.Seconds, r.WriteSeconds != null)));
         DoneFile.Text = System.IO.Path.GetFileName(_image.Path);
         DoneFile.ToolTip = $"{_image.Path}\nCRC32 0x{crc:X8}, 다시 빌드한 파일은 다른 파일로 봄";
-        DoneCount.Text = $"AGV {rows.Count}대 완료" + (unknown > 0 ? $" (TYPE, ID 모르는 {unknown}건 제외)" : "");
-        DoneGrid.ItemsSource = rows.Select(r => new DoneRow(r.Id, r.Type,
-            r.At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
-            r.Seconds?.ToString("0.0", CultureInfo.InvariantCulture) ?? "")).ToList();
+        DoneCount.Text = $"AGV {rows.Count}대";
+        ShowDoneNote(unknown > 0 ? $"TYPE, ID 모르는 {unknown}건 제외" : "");
+        DoneItems.ItemsSource = rows.Select(r => new DoneRow(r)).ToList();
+        DoneHeader.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowDoneNote(string text)
+    {
+        DoneNote.Text = text;
+        DoneNote.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Ctrl+C: 선택한 줄을 보이는 순서대로 복사 (엑셀 붙여넣기용)</summary>
+    private void OnDoneListKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.C || Keyboard.Modifiers != ModifierKeys.Control) return;
+        e.Handled = true;
+        var rows = DoneItems.SelectedItems.OfType<DoneRow>().OrderBy(r => r.Id).ThenBy(r => r.Type).ToList();
+        if (rows.Count == 0) return;
+        try
+        {
+            Clipboard.SetText(string.Join(Environment.NewLine, rows.Select(r => string.Create(CultureInfo.InvariantCulture,
+                $"{r.Id}\t{r.Type}\t{r.Agv.At:yyyy-MM-dd HH:mm:ss}\t{r.Agv.Seconds:0.0}"))));
+            ShowToast($"{rows.Count}줄 복사됨");
+        }
+        catch (COMException)
+        {
+            ShowToast("다른 프로그램이 클립보드 사용 중, 잠시 후 다시 복사");
+        }
     }
 
     /// <summary>창이 있는 모니터의 작업 영역 (SystemParameters.WorkArea는 주 모니터만 알려 줌)</summary>
