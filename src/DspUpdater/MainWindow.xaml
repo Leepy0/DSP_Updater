@@ -169,10 +169,11 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="2">
+        <Grid x:Name="MainPanes" Grid.Row="2" SizeChanged="OnMainPanesSizeChanged">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="360" />
+                <ColumnDefinition x:Name="LeftPaneColumn" Width="360" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <!-- 왼쪽: 장치에 넣을 것. 펌웨어(파일 · 폴더 · 목록을 한 묶음으로) → 파라미터 (작은 화면에서는 스크롤) -->
@@ -451,11 +452,14 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="결과 기록" Style="{StaticResource Caption}" VerticalAlignment="Center"
                                    ToolTip="Enter: 상세 로그, Ctrl+C: 선택한 줄 복사" />
-                        <Button Grid.Column="1" Style="{StaticResource LinkButton}" Click="OnShowTable" Content="결과 표 (Ctrl+T)" />
-                        <Button Grid.Column="2" Style="{StaticResource LinkButton}" Command="{x:Static ApplicationCommands.Find}" Content="상세 로그 (Ctrl+L)" />
+                        <Button x:Name="DoneListButton" Grid.Column="1" Style="{StaticResource LinkButton}" Click="OnToggleDoneList" Content="작업 완료 리스트"
+                                ToolTip="선택한 파일로 업데이트 완료한 AGV를 오른쪽에 표시, 다시 누르면 닫힘" />
+                        <Button Grid.Column="2" Style="{StaticResource LinkButton}" Click="OnShowTable" Content="결과 표 (Ctrl+T)" />
+                        <Button Grid.Column="3" Style="{StaticResource LinkButton}" Command="{x:Static ApplicationCommands.Find}" Content="상세 로그 (Ctrl+L)" />
                     </Grid>
                     <ListBox x:Name="LogList" Grid.Row="1" SelectionMode="Extended" BorderThickness="0" Background="Transparent" Padding="12,0,12,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="OnLogListKey" ScrollViewer.ScrollChanged="OnResultsScrollChanged"
@@ -488,6 +492,34 @@
                                 Style="{DynamicResource AccentButtonStyle}" Click="OnStartStop" Content="업데이트 시작" />
                     </Grid>
                 </Border>
+            </Grid>
+
+            <!-- 작업 완료 리스트: 버튼을 누르면 창을 오른쪽으로 넓혀 표시 (MainWindow.DoneList.cs) -->
+            <Grid x:Name="DonePanel" Grid.Column="2" Width="360" Margin="1,0,0,0" Visibility="Collapsed"
+                  Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid Margin="16,8,8,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,8,8,0">
+                        <TextBlock Text="작업 완료 리스트" Style="{StaticResource Body}" FontWeight="SemiBold" />
+                        <TextBlock x:Name="DoneFile" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="DoneCount" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Width="40" MinHeight="40" VerticalAlignment="Top" Background="Transparent" BorderThickness="0" Click="OnToggleDoneList"
+                            AutomationProperties.Name="작업 완료 리스트 닫기" ToolTip="닫기">
+                        <TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="14" />
+                    </Button>
+                </Grid>
+                <DataGrid x:Name="DoneGrid" Grid.Row="1" Margin="8,0,8,8" RowHeight="32" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
+                          CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Extended"
+                          AutomationProperties.Name="작업 완료 리스트" />
             </Grid>
         </Grid>
 

@@ -129,43 +129,13 @@ public partial class MainWindow
             HeadersVisibility = DataGridHeadersVisibility.Column, GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
             SelectionMode = DataGridSelectionMode.Extended, Margin = new Thickness(16, 0, 16, 0), RowHeight = 32,
         };
-        Style? headerBase = grid.TryFindResource(typeof(DataGridColumnHeader)) as Style;
         VirtualizingPanel.SetIsVirtualizing(grid, true);
         VirtualizingPanel.SetVirtualizationMode(grid, VirtualizationMode.Recycling);
         Grid.SetRow(grid, 1);
         root.Children.Add(grid);
 
-        // 제목 칸은 오른쪽에 정렬 화살표 자리(13)가 있어 가운데가 왼쪽으로 치우침: 절반만큼 옮겨 값과 맞춤
-        var centeredHeader = new FrameworkElementFactory(typeof(TextBlock));
-        centeredHeader.SetBinding(TextBlock.TextProperty, new Binding());
-        centeredHeader.SetValue(UIElement.RenderTransformProperty, new TranslateTransform(6.5, 0));
-        var centeredTemplate = new DataTemplate { VisualTree = centeredHeader };
-
-        DataGridTextColumn Col(string header, string path, string? sort = null, double width = double.NaN, bool left = false)
-        {
-            var c = new DataGridTextColumn
-            {
-                Header = header, Binding = new Binding(path), SortMemberPath = sort ?? path,
-                Width = double.IsNaN(width) ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width),
-                // 남는 폭을 채우는 열(파일 이름 · 내용)이 좁은 창에서 사라지지 않게
-                MinWidth = double.IsNaN(width) ? 160 : 32,
-            };
-            var st = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
-            st.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
-            st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-            st.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(8, 0, 8, 0)));
-            c.ElementStyle = st;
-            // 파일 이름만 왼쪽, 나머지는 제목과 값 모두 가운데
-            if (!left)
-            {
-                st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Center));
-                var hs = new Style(typeof(DataGridColumnHeader), headerBase);
-                hs.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
-                hs.Setters.Add(new Setter(ContentControl.ContentTemplateProperty, centeredTemplate));
-                c.HeaderStyle = hs;
-            }
-            return c;
-        }
+        DataGridTextColumn Col(string header, string path, string? sort = null, double width = double.NaN, bool left = false) =>
+            TableColumn(grid, header, path, sort, width, left);
         bool? shownPerAgv = null;
         string? sortPath = null;
         System.ComponentModel.ListSortDirection? sortDir = null;
@@ -377,6 +347,39 @@ public partial class MainWindow
         Refresh();
         _tableWindow = w;
         w.Show();
+    }
+
+    /// <summary>결과 표와 작업 완료 리스트의 열: 파일 이름만 왼쪽, 나머지는 제목과 값 모두 가운데</summary>
+    private static DataGridTextColumn TableColumn(DataGrid grid, string header, string path, string? sort = null, double width = double.NaN, bool left = false)
+    {
+        Style? headerBase = grid.TryFindResource(typeof(DataGridColumnHeader)) as Style;
+        // 제목 칸은 오른쪽에 정렬 화살표 자리(13)가 있어 가운데가 왼쪽으로 치우침: 절반만큼 옮겨 값과 맞춤
+        var centeredHeader = new FrameworkElementFactory(typeof(TextBlock));
+        centeredHeader.SetBinding(TextBlock.TextProperty, new Binding());
+        centeredHeader.SetValue(UIElement.RenderTransformProperty, new TranslateTransform(6.5, 0));
+        var centeredTemplate = new DataTemplate { VisualTree = centeredHeader };
+        var c = new DataGridTextColumn
+        {
+            Header = header, Binding = new Binding(path), SortMemberPath = sort ?? path,
+            Width = double.IsNaN(width) ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width),
+            // 남는 폭을 채우는 열(파일 이름 · 내용)이 좁은 창에서 사라지지 않게
+            MinWidth = double.IsNaN(width) ? 160 : 32,
+        };
+        var st = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
+        st.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
+        st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        st.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(8, 0, 8, 0)));
+        c.ElementStyle = st;
+        // 파일 이름만 왼쪽, 나머지는 제목과 값 모두 가운데
+        if (!left)
+        {
+            st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Center));
+            var hs = new Style(typeof(DataGridColumnHeader), headerBase);
+            hs.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+            hs.Setters.Add(new Setter(ContentControl.ContentTemplateProperty, centeredTemplate));
+            c.HeaderStyle = hs;
+        }
+        return c;
     }
 
     /// <summary>history.csv의 내용 열을 현장 말로 (실패 단계 · 이유, 성공이면 바뀐 섹터)</summary>

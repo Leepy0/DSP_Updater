@@ -97,6 +97,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         LogList.ItemsSource = _results;
+        InitDoneList();
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnShowTable(this, new RoutedEventArgs())), Key.T, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnParameters(this, new RoutedEventArgs())), Key.E, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(ChooseFolder), Key.O, ModifierKeys.Control | ModifierKeys.Shift));
@@ -194,6 +195,7 @@ public partial class MainWindow : Window
             _imageOk = !issues.Any(i => i.IsError);
             _imageStamp = (fi.LastWriteTimeUtc, fi.Length);
             _tableFileChanged?.Invoke();
+            RefreshDoneList();
             FileContent.Visibility = Visibility.Visible;
             FileName.Text = Path.GetFileName(path);
             FilePath.Text = $"{Path.GetDirectoryName(path)} · {fi.LastWriteTime:MM-dd HH:mm}";
@@ -1432,6 +1434,7 @@ public partial class MainWindow : Window
         while (_results.Count > 400) _results.RemoveAt(0);
         // 끝 따라가기: 사용자가 위로 올려 읽는 중이면 따라가지 않음
         if (scroll && _followResults) LogList.ScrollIntoView(row);
+        if (scroll) RefreshDoneList();
         LogEmpty.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (scroll && AppLog.HistoryPending > 0)
             ShowNotice2($"결과 {AppLog.HistoryPending}건 저장 못 함, 엑셀에서 연 history.csv 닫기");
@@ -1687,7 +1690,7 @@ public partial class MainWindow : Window
 
     private void SavePlacement()
     {
-        Rect r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        Rect r = BoundsWithoutDoneList();
         if (r.IsEmpty) return;
         _settings.Set("WinX", r.Left);
         _settings.Set("WinY", r.Top);

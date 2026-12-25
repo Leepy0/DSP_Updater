@@ -190,6 +190,37 @@ function SetRes([int]$w, [int]$h) {
   try { Set-DisplayResolution -Width $w -Height $h -Force | Out-Null; Start-Sleep 3 } catch { Write-Host "resolution: $_" }
 }
 $old = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
+# 작업 완료 리스트: 좁은 화면(왼쪽 칸 접힘) → 닫으면 원래대로 → 넓은 화면, 열어 둔 채 업데이트하면 새 AGV가 추가됨
+function StartDone([string]$theme) {
+  @{ LastFile = $out2; Recent = "$out2|$Out"; Theme = $theme; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ConfirmFirstUse = '0'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+    ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+  $script:p = Start-Process $Exe -PassThru
+  WaitApp $script:p
+  [W]::SetForegroundWindow($script:p.MainWindowHandle) | Out-Null
+  $script:win = $AE::FromHandle($script:p.MainWindowHandle)
+}
+$env:DSPU_DEMO = '1'; $env:DSPU_DEMO_AGV = '83:7'
+StartDone 'Light'
+ClickEl (Find "작업 완료 리스트" $win); Start-Sleep 1; Shot "60-done-list-narrow"
+ClickEl (Find "작업 완료 리스트 닫기" $win); Start-Sleep 1; Shot "61-done-list-closed"
+$p.Kill(); Start-Sleep 2
+SetRes 1920 1080
+StartDone 'Light'
+ClickEl (Find "작업 완료 리스트" $win); Start-Sleep 1; Shot "62-done-list"
+Key "{F5}"
+for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { break } }
+Start-Sleep 2; Shot "63-done-list-added"
+ClickEl (Find "app_2808.out" $win); Start-Sleep 1; Shot "64-done-list-other-file"
+# 열어 둔 채 끝내도 저장되는 창 폭은 넓히기 전 값
+[W]::Close($p.MainWindowHandle); Start-Sleep 3
+Write-Host "saved WinW: $((Get-Content "$set\settings.json" -Raw -Encoding utf8 | ConvertFrom-Json).WinW) (1000이어야 함)"
+StartDone 'Dark'
+ClickEl (Find "작업 완료 리스트" $win); Start-Sleep 1; Shot "65-done-list-dark"
+$p.Kill(); Start-Sleep 2
+Remove-Item Env:DSPU_DEMO, Env:DSPU_DEMO_AGV
+SetRes $old.Width $old.Height
+
 StartDemo '0'
 Key "^e"; WaitName "DRS 새 값" 60 | Out-Null; Start-Sleep 1; Shot "42-parameters-narrow"
 $p.Kill(); Start-Sleep 2
