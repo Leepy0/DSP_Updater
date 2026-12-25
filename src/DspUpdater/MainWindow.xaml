@@ -523,13 +523,13 @@
                     <!-- 칸 이름: 열 너비와 좌우 여백은 아래 목록의 줄과 같게 -->
                     <Grid x:Name="DoneHeader" Margin="25,12,25,4">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="56" />
-                            <ColumnDefinition Width="80" />
+                            <ColumnDefinition Width="72" />
+                            <ColumnDefinition Width="64" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="64" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="ID" Style="{StaticResource Caption}" />
-                        <TextBlock Grid.Column="1" Text="TYPE" Style="{StaticResource Caption}" />
+                        <TextBlock Text="TYPE" Style="{StaticResource Caption}" />
+                        <TextBlock Grid.Column="1" Text="ID" Style="{StaticResource Caption}" />
                         <TextBlock Grid.Column="2" Text="완료 시각" Style="{StaticResource Caption}" />
                         <TextBlock Grid.Column="3" Text="소요 시간" Style="{StaticResource Caption}" TextAlignment="Right" />
                     </Grid>
@@ -541,13 +541,13 @@
                             <DataTemplate>
                                 <Grid ToolTip="{Binding Tip}">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="56" />
-                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="72" />
+                                        <ColumnDefinition Width="64" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="64" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Id}" FontSize="12" FontWeight="SemiBold" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Type}" FontSize="12" />
+                                    <TextBlock Text="{Binding Type}" FontSize="12" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Id}" FontSize="12" FontWeight="SemiBold" />
                                     <TextBlock x:Name="AtText" Grid.Column="2" Text="{Binding AtText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     <TextBlock Grid.Column="3" Text="{Binding SecondsText}" FontSize="12" TextAlignment="Right" />
                                 </Grid>

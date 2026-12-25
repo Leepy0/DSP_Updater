@@ -31,7 +31,7 @@ public partial class MainWindow
         public string SecondsText => Agv.Seconds is double s ? s.ToString("0.0", CultureInfo.InvariantCulture) + "초" : "–";
         public string Tip => $"TYPE {Type} · ID {Id}\n완료 {Agv.At:yyyy-MM-dd HH:mm:ss}";
         /// <summary>화면 읽기 프로그램이 읽는 줄</summary>
-        public override string ToString() => $"ID {Id}, TYPE {Type}, 완료 {AtText}, 소요 {SecondsText}";
+        public override string ToString() => $"TYPE {Type}, ID {Id}, 완료 {AtText}, 소요 {SecondsText}";
     }
 
     private void OnToggleDoneList(object sender, RoutedEventArgs e)
@@ -137,7 +137,7 @@ public partial class MainWindow
         try
         {
             Clipboard.SetText(string.Join(Environment.NewLine, rows.Select(r => string.Create(CultureInfo.InvariantCulture,
-                $"{r.Id}\t{r.Type}\t{r.Agv.At:yyyy-MM-dd HH:mm:ss}\t{r.Agv.Seconds:0.0}"))));
+                $"{r.Type}\t{r.Id}\t{r.Agv.At:yyyy-MM-dd HH:mm:ss}\t{r.Agv.Seconds:0.0}"))));
             ShowToast($"{rows.Count}줄 복사됨");
         }
         catch (COMException)
