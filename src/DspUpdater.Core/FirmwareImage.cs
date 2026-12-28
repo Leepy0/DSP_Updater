@@ -51,6 +51,12 @@ public sealed class FirmwareImage
     /// <summary>이미지가 쓰는 섹터 인덱스 (0=D ... 3=A)</summary>
     public IReadOnlyList<int> UsedSectors => _words.Keys.Select(F2808.SectorIndex).Where(i => i >= 0).Distinct().OrderBy(i => i).ToArray();
 
+    /// <summary>
+    /// 진입점이 있는 섹터 A를 전혀 쓰지 않는 파일: 진입점은 장치의 부트로더가 갖고 있다고 보고 파일이 쓰는 섹터만 지움.
+    /// 커널에 플래시 읽기 명령이 없어 부트로더는 지우면 되살릴 수 없음
+    /// </summary>
+    public bool KeepsBootloader => WordCount > 0 && !UsedSectors.Contains(F2808.SectorIndex(F2808.EntryPoint));
+
     public string UsedSectorText => string.Join(", ", UsedSectors.Select(i => F2808.Sectors[i].Name).Reverse());
 
     // ───────────── 읽기 ─────────────
@@ -195,10 +201,12 @@ public sealed class FirmwareImage
         if (outside.Length > 0)
             issues.Add(new ImageIssue(true,
                 $"플래시 밖 주소 포함 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}), 링커 cmd에서 RAM과 OTP 섹션 제외 필요"));
-        // 진입점 문제는 경고만: 파일 그대로 씀. 장치가 시작 안 해도 ROM 부트로 다시 쓸 수 있음
+        // 진입점 값이 이상하면 경고만 하고 파일 그대로 씀. 진입점이 없는데 섹터 A를 쓰면 부트로더의 진입점이 지워지므로 막음
         ushort? e0 = WordAt(F2808.EntryPoint), e1 = WordAt(F2808.EntryPoint + 1);
-        if (e0 is null || e1 is null)
-            issues.Add(new ImageIssue(false, "진입점(0x3F7FF6, codestart) 없음, 쓰면 장치가 시작 안 됨"));
+        if (KeepsBootloader)
+            issues.Add(new ImageIssue(false, $"진입점(0x3F7FF6, codestart) 없음, 부트로더용으로 보고 쓰는 섹터({UsedSectorText})만 지움"));
+        else if (e0 is null || e1 is null)
+            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없이 섹터 A를 씀, 쓰면 부트로더가 지워지고 장치가 시작 안 됨"));
         else if (!IsLongBranch(e0.Value))
             issues.Add(new ImageIssue(false,
                 $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB)이 아님, 쓰면 장치가 시작 안 될 수 있음 (DSP280x_CodeStartBranch.asm 확인)"));
@@ -221,7 +229,7 @@ public sealed class FirmwareImage
         }
         if (Skipped.Count > 0)
             issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개 제외: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
-        if (!issues.Any(i => i.IsError) && UsedSectors.Count < 4)
+        if (!issues.Any(i => i.IsError) && !KeepsBootloader && UsedSectors.Count < 4)
             issues.Add(new ImageIssue(false, $"펌웨어가 쓰지 않는 섹터도 지움 (사용 섹터: {UsedSectorText})"));
         return issues;
     }

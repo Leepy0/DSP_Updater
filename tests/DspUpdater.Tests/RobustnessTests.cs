@@ -604,17 +604,13 @@ public class ParserRobustnessTests
         Assert.DoesNotContain(issues, i => i.IsError);
     }
 
-    /// <summary>진입점이 없거나 한 워드뿐이거나 분기 명령이 아닌 .out도 끝까지 쓰고, 플래시는 파일 그대로</summary>
+    /// <summary>진입점이 분기 명령이 아닌 .out도 끝까지 쓰고, 플래시는 파일 그대로</summary>
     [Theory]
-    [InlineData(new ushort[0])]
-    [InlineData(new ushort[] { 0x1234 })]
     [InlineData(new ushort[] { 0xFFFF, 0xFFFF })]
     [InlineData(new ushort[] { 0x1234, 0x5678 })]
     public void BadEntryPoint_StillUpdates(ushort[] entry)
     {
-        var sections = new List<(string, uint, ushort[], uint)> { (".text", F2808.FlashStart, [0x1111, 0x2222, 0x3333], 0x20) };
-        if (entry.Length > 0) sections.Add(("codestart", F2808.EntryPoint, entry, 0x20));
-        FirmwareImage img = FirmwareImage.FromBytes(ObjectFile.BuildCoff(sections.ToArray(), F2808.FlashStart));
+        FirmwareImage img = Coff((".text", F2808.FlashStart, [0x1111, 0x2222, 0x3333], 0x20), ("codestart", F2808.EntryPoint, entry, 0x20));
         Assert.DoesNotContain(img.Validate(), i => i.IsError);
 
         // 정상 펌웨어가 든 장치: 옛 진입점이 남지 않아야 함
@@ -623,8 +619,45 @@ public class ParserRobustnessTests
         var dev = Sim.Reboot(first);
         Sim.Session(dev, img, new UpdateOptions()).Run(CancellationToken.None);
         Sim.AssertFlashMatches(dev, img);
-        Assert.Equal(entry.Length > 0 ? entry[0] : (ushort)0xFFFF, dev.Flash[F2808.EntryPoint - F2808.FlashStart]);
-        Assert.Equal(entry.Length > 1 ? entry[1] : (ushort)0xFFFF, dev.Flash[F2808.EntryPoint + 1 - F2808.FlashStart]);
+        Assert.Equal(entry[0], dev.Flash[F2808.EntryPoint - F2808.FlashStart]);
+        Assert.Equal(entry[1], dev.Flash[F2808.EntryPoint + 1 - F2808.FlashStart]);
+    }
+
+    private static FirmwareImage Coff(params (string, uint, ushort[], uint)[] sections) =>
+        FirmwareImage.FromBytes(ObjectFile.BuildCoff(sections, F2808.FlashStart));
+
+    /// <summary>진입점도 섹터 A도 없는 앱: 전체 지우기나 처음부터 다시 쓰기를 골라도 다른 섹터(부트로더)는 한 워드도 바뀌지 않음</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AppWithoutEntry_KeepsOtherSectors(bool eraseAll, bool rewriteAll)
+    {
+        FirmwareImage img = Coff((".text", 0x3EC000, [0x1111, 0x2222, 0x3333], 0x20));
+        Assert.True(img.KeepsBootloader);
+        Assert.DoesNotContain(img.Validate(), i => i.IsError);
+        Assert.Contains(img.Validate(), i => i.Message.Contains("codestart"));
+
+        var (first, s, _) = Sim.Make(new UpdateOptions());
+        s.Run(CancellationToken.None);
+        var dev = Sim.Reboot(first);
+        UpdateSession app = Sim.Session(dev, img, new UpdateOptions { EraseAll = eraseAll, RewriteAll = rewriteAll });
+        UpdateResult r = app.Run(CancellationToken.None);
+        Assert.Equal(new[] { 'C' }, r.ErasedSectors);
+        Assert.Equal(new[] { 'C' }, dev.ErasedSectors);
+        for (uint a = F2808.FlashStart; a <= F2808.FlashEnd; a++)
+        {
+            ushort expected = F2808.SectorIndex(a) == 1 ? img.WordAt(a) ?? 0xFFFF : first.Flash[a - F2808.FlashStart];
+            Assert.True(expected == dev.Flash[a - F2808.FlashStart], $"0x{a:X6}");
+        }
+    }
+
+    /// <summary>진입점 없이(또는 한 워드만) 섹터 A를 쓰는 파일: 지우면 부트로더의 진입점이 사라지므로 막음</summary>
+    [Fact]
+    public void SectorAWithoutEntry_IsError()
+    {
+        Assert.Contains(Coff((".text", 0x3F4000, [0x1111], 0x20)).Validate(), i => i.IsError && i.Message.Contains("부트로더"));
+        Assert.Contains(Coff(("codestart", F2808.EntryPoint, [0x007E], 0x20)).Validate(), i => i.IsError);
     }
 
     [Fact]

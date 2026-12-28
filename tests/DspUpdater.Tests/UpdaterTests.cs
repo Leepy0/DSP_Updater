@@ -120,13 +120,12 @@ public class ImageTests
     }
 
     [Fact]
-    public void Validate_RejectsCsmZero_WarnsMissingEntry()
+    public void Validate_RejectsCsmZeroAndMissingEntry()
     {
         var words = new SortedDictionary<uint, ushort> { [0x3E8000] = 1, [0x3F7FF8] = 0 };
         FirmwareImage img = FirmwareImage.FromBytes(Encoding.ASCII.GetBytes(TestImages.IntelHex(words, false)));
-        var issues = img.Validate();
-        Assert.Contains("CSM", Assert.Single(issues, i => i.IsError).Message);
-        Assert.Contains(issues, i => !i.IsError && i.Message.Contains("codestart"));
+        var errors = img.Validate().Where(i => i.IsError).ToList();
+        Assert.Equal(2, errors.Count);
     }
 }
 

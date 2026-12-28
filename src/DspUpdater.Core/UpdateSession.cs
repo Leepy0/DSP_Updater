@@ -178,7 +178,7 @@ public sealed class UpdateSession
     {
         _sw.Restart();
         var chunks = PlanChunks();
-        int[] sectors = (_opt.EraseAll || _opt.RewriteAll ? Enumerable.Range(0, 4) : _image.UsedSectors).ToArray();
+        int[] sectors = CandidateSectors().ToArray();
         Estimate(chunks.Sum(c => c.Words.Length), sectors.Length);
 
         int programmed = 0;
@@ -204,7 +204,7 @@ public sealed class UpdateSession
                 Erase(erase, ct);
                 programmed = Program(chunks.Where(c => erase.Contains(F2808.SectorIndex(c.Address))).ToList(), ct);
                 Verify(ct);
-                WriteEntryPoint();
+                if (!_image.KeepsBootloader) WriteEntryPoint();
             }
         }
         catch (LinkException le) when (le.Fix == null)
@@ -666,6 +666,7 @@ public sealed class UpdateSession
     /// <summary>
     /// 섹터별로 장치 CRC와 이미지(빈 곳은 0xFFFF) CRC를 비교해 지울 섹터를 고름. 지우기 전이라 장치는 그대로.
     /// 하나라도 다르면 섹터 A(진입점)도 함께 지움: 중간에 끊겼을 때 옛 진입점으로 반쯤 쓴 펌웨어가 시작하지 않게.
+    /// 부트로더를 남기는 파일은 섹터 A를 지우지 않으므로 이 보호가 없음.
     /// RewriteAll이면 비교 결과는 기록만 하고(장치에 든 것이 파일과 같았는지 알 수 있게) 후보를 모두 지움
     /// </summary>
     private int[] PlanErase(int[] candidates, CancellationToken ct)
@@ -684,7 +685,7 @@ public sealed class UpdateSession
         if (_opt.RewriteAll) return candidates;
         if (differ.Count == 0) return [];
         const int a = 3;
-        if (!differ.Contains(a)) differ.Add(a);
+        if (!_image.KeepsBootloader && !differ.Contains(a)) differ.Add(a);
         return differ.OrderBy(i => i).ToArray();   // D → C → B → A (진입점 섹터를 마지막에)
     }
 
@@ -803,7 +804,7 @@ public sealed class UpdateSession
 
     /// <summary>
     /// 검증까지 끝났으므로 취소를 받지 않음 (진입점 2워드, 0.1초).
-    /// 파일에 진입점이 없으면 지운 값(0xFFFF)이 기대 내용이라 쓰지 않고 확인만 함
+    /// 진입점이 0xFFFF면 지운 값 그대로라 쓰지 않고 확인만 함
     /// </summary>
     private void WriteEntryPoint()
     {
@@ -820,6 +821,10 @@ public sealed class UpdateSession
     }
 
     // ───────────── 계획 ─────────────
+
+    /// <summary>비교하고 지울 섹터 후보. 부트로더를 남기는 파일은 설정과 상관없이 파일이 쓰는 섹터만</summary>
+    private IReadOnlyList<int> CandidateSectors() =>
+        !_image.KeepsBootloader && (_opt.EraseAll || _opt.RewriteAll) ? [0, 1, 2, 3] : _image.UsedSectors;
 
     /// <summary>쓸 블록: 진입점 제외, 섹터 경계 · 512워드로 자르고, 전부 0xFFFF인 블록은 건너뜀</summary>
     internal List<Block> PlanChunks()
@@ -888,7 +893,7 @@ public sealed class UpdateSession
     public double EstimateSeconds()
     {
         if (_weights.Count == 0)
-            Estimate(PlanChunks().Sum(c => c.Words.Length), _opt.EraseAll || _opt.RewriteAll ? 4 : _image.UsedSectors.Count);
+            Estimate(PlanChunks().Sum(c => c.Words.Length), CandidateSectors().Count);
         return _weights.Where(kv => kv.Key != UpdateStage.WaitDevice).Sum(kv => kv.Value);
     }
 
