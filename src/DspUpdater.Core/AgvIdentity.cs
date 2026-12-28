@@ -12,8 +12,11 @@ public sealed record AgvIdentity(int Type, int Id, bool ChecksumOk, bool Blank)
 
     public bool InRange => Type is >= 0 and <= 999 && Id is >= 0 and <= 99;
 
+    /// <summary>초기 보드: TYPE과 ID가 모두 쓰인 적 없음 (0xFFFF). 하나만 없으면 이상한 값으로 봄</summary>
+    public bool Initial => Type == -1 && Id == -1;
+
     /// <summary>로그 · 화면용 한 줄 (개조식)</summary>
-    public string Text => Blank ? "EEPROM 비어 있음"
+    public string Text => Initial ? "초기 보드 (TYPE, ID 없음)"
         : $"AGV TYPE {Type} · ID {Id}" + (ChecksumOk ? "" : " (EEPROM 체크섬 불일치)") + (InRange ? "" : " (범위 밖 값)");
 
     public static AgvIdentity Parse(IReadOnlyList<ushort> w)
@@ -29,6 +32,7 @@ public sealed record AgvIdentity(int Type, int Id, bool ChecksumOk, bool Blank)
 
 /// <summary>
 /// 지우기 전 대상 확인: 읽은 AGV TYPE이 이 펌웨어 파일로 성공했던 TYPE과 다르거나, EEPROM 값을 믿을 수 없으면 확인을 받음.
+/// TYPE과 ID가 모두 없는 초기 보드는 묻지 않음 (읽기 실패는 초기 보드가 아님).
 /// 플래시를 건드리기 전에 묻기 때문에 '중단'을 고르면 장치는 그대로
 /// </summary>
 public static class AgvCheck
@@ -41,7 +45,7 @@ public static class AgvCheck
         string known = string.Join(", ", knownTypes.OrderBy(t => t));
         if (agv == null)
             return knownTypes.Count > 0 ? $"장치 TYPE 확인 불가, 이 펌웨어는 TYPE {known}에 쓰던 파일" : null;
-        if (agv.Blank) return "장치 EEPROM 비어 있음, 새 보드인지 확인";
+        if (agv.Initial) return null;
         if (!agv.ChecksumOk) return $"장치 EEPROM 체크섬 불일치 (읽은 값 TYPE {agv.Type} · ID {agv.Id})";
         if (!agv.InRange) return $"장치 EEPROM 값이 범위 밖 (TYPE {agv.Type} · ID {agv.Id})";
         if (knownTypes.Count > 0 && !knownTypes.Contains(agv.Type))
@@ -51,9 +55,9 @@ public static class AgvCheck
 
     /// <summary>
     /// Reason이 null일 때: 이 펌웨어로 성공한 기록이 없는 장치에 쓰기 전에 물을지.
-    /// 옵션을 꺼도 TYPE · ID를 읽지 못했으면 물음
+    /// 옵션을 꺼도 TYPE · ID를 읽지 못했으면 물음. 초기 보드는 옵션을 켜도 묻지 않음
     /// </summary>
     /// <param name="ask">설정 '처음 쓰는 펌웨어면 먼저 확인'</param>
     public static bool AskFirstUse(AgvIdentity? agv, IReadOnlyCollection<int> knownTypes, bool ask) =>
-        knownTypes.Count == 0 && (ask || agv == null);
+        knownTypes.Count == 0 && (agv == null || (ask && !agv.Initial));
 }

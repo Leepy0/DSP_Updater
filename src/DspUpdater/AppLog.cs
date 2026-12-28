@@ -42,7 +42,7 @@ public static class AppLog
 
     private const string HistoryHeader = "time,port,file,crc32,result,seconds,baud,detail,agv_type,agv_id,eeprom,file_time,wait";
 
-    /// <summary>시각, 포트, 파일, CRC32, 결과(ok/fail/cancel), 초, bps, 내용, AGV TYPE·ID, EEPROM 상태(ok/checksum/blank/none), .out 파일 시각, 초에서 뺀 대기 시간(장치 응답 · 확인 창). 옛 기록은 마지막 칸이 없음</summary>
+    /// <summary>시각, 포트, 파일, CRC32, 결과(ok/fail/cancel), 초, bps, 내용, AGV TYPE·ID, EEPROM 상태(ok/checksum/blank/none, blank = TYPE · ID 없는 초기 보드), .out 파일 시각, 초에서 뺀 대기 시간(장치 응답 · 확인 창). 옛 기록은 마지막 칸이 없음</summary>
     public static ResultEntry History(string port, string file, uint crc, string result, double seconds, double wait, int baud, string detail,
                                       AgvIdentity? agv = null, DateTime? fileTime = null)
     {
@@ -50,17 +50,17 @@ public static class AppLog
         DateTime now = DateTime.Now;
         if (!File.Exists(HistoryPath))
             Append(HistoryPath, HistoryHeader + Environment.NewLine);
-        string ee = agv == null ? "none" : agv.Blank ? "blank" : !agv.ChecksumOk ? "checksum" : "ok";
+        string ee = agv == null ? "none" : agv.Initial ? "blank" : !agv.ChecksumOk ? "checksum" : "ok";
         string line = string.Join(",",
             now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), CsvField(port), CsvField(file), $"0x{crc:X8}", result,
             seconds.ToString("0.0", CultureInfo.InvariantCulture), baud.ToString(CultureInfo.InvariantCulture), CsvField(detail),
-            agv == null || agv.Blank ? "" : agv.Type.ToString(CultureInfo.InvariantCulture),
-            agv == null || agv.Blank ? "" : agv.Id.ToString(CultureInfo.InvariantCulture), ee,
+            agv == null || agv.Initial ? "" : agv.Type.ToString(CultureInfo.InvariantCulture),
+            agv == null || agv.Initial ? "" : agv.Id.ToString(CultureInfo.InvariantCulture), ee,
             fileTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
             wait.ToString("0.0", CultureInfo.InvariantCulture));
         Append(HistoryPath, line + Environment.NewLine);
         return new ResultEntry(now, result, file, fileTime, crc,
-            agv == null || agv.Blank ? null : agv.Type, agv == null || agv.Blank ? null : agv.Id, ee,
+            agv == null || agv.Initial ? null : agv.Type, agv == null || agv.Initial ? null : agv.Id, ee,
             detail.StartsWith(FlashErased, StringComparison.Ordinal), detail, seconds, baud, WaitExcluded: true);
     }
 
@@ -240,7 +240,7 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
     public string ResultIcon => Result switch { "ok" => "\uE73E", "fail" => "\uEA39", "cancel" => "\uE711", _ => "" };
     public string AgvText => AgvType is int t && AgvId is int i
         ? $"TYPE {t} · ID {i}" + (Eeprom == "checksum" ? " (체크섬 불일치)" : "")
-        : Eeprom == "blank" ? "EEPROM 비어 있음" : "TYPE, ID 모름";
+        : Eeprom == "blank" ? "초기 보드" : "TYPE, ID 모름";
     public string FileText => (FlashEmpty ? "펌웨어 없음, " : "") + System.IO.Path.GetFileName(File) + (FileTime is DateTime f ? $" ({f:MM-dd HH:mm})" : "");
     /// <summary>같은 펌웨어인지 (CRC32로 판단, 없으면 파일 이름·시각)</summary>
     public string FirmwareKey => Crc != 0 ? $"{Crc:X8}" : FileText;

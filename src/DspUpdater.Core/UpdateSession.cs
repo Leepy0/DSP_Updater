@@ -643,7 +643,7 @@ public sealed class UpdateSession
         try
         {
             Agv = AgvIdentity.Parse(_dev.EeRead(0, AgvIdentity.ParamWords, ct));
-            Log(Agv.ChecksumOk && Agv.InRange ? LogLevel.Info : LogLevel.Warn, Agv.Text);
+            Log(Agv.Initial || (Agv.ChecksumOk && Agv.InRange) ? LogLevel.Info : LogLevel.Warn, Agv.Text);
             AgvRead?.Invoke(Agv);
         }
         catch (DeviceException de) when (de.StatusCode == Status.BadCommand)

@@ -256,7 +256,9 @@ public class SessionTests
     {
         var a = AgvIdentity.Parse(Enumerable.Repeat((ushort)0xFFFF, 46).ToArray());
         Assert.True(a.Blank);
+        Assert.True(a.Initial);
         Assert.False(a.ChecksumOk);
+        Assert.Contains("초기 보드", a.Text);
     }
 
     [Fact]

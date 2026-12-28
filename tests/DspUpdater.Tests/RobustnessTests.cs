@@ -127,7 +127,12 @@ public class TargetCheckTests
         Assert.Null(AgvCheck.Reason(ok, []));
         Assert.Null(AgvCheck.Reason(ok, [181, 83]));
         Assert.Contains("TYPE 83", AgvCheck.Reason(ok, [83]));
-        Assert.Contains("비어", AgvCheck.Reason(new AgvIdentity(-1, -1, false, true), [181]));
+        // TYPE · ID가 모두 없으면 초기 보드: 묻지 않음. 하나만 없으면 물음
+        Assert.Null(AgvCheck.Reason(new AgvIdentity(-1, -1, false, true), []));
+        Assert.Null(AgvCheck.Reason(new AgvIdentity(-1, -1, false, true), [181]));
+        Assert.Null(AgvCheck.Reason(new AgvIdentity(-1, -1, false, false), [181]));
+        Assert.NotNull(AgvCheck.Reason(new AgvIdentity(-1, 3, true, false), [181]));
+        Assert.NotNull(AgvCheck.Reason(new AgvIdentity(181, -1, true, false), [181]));
         Assert.Contains("체크섬", AgvCheck.Reason(ok with { ChecksumOk = false }, []));
         Assert.Contains("범위", AgvCheck.Reason(new AgvIdentity(5000, 3, true, false), []));
         Assert.Null(AgvCheck.Reason(null, []));
@@ -141,6 +146,7 @@ public class TargetCheckTests
         Assert.True(AgvCheck.AskFirstUse(ok, [], ask: true));
         Assert.False(AgvCheck.AskFirstUse(ok, [], ask: false));
         Assert.False(AgvCheck.AskFirstUse(ok, [181], ask: true));
+        Assert.False(AgvCheck.AskFirstUse(new AgvIdentity(-1, -1, false, true), [], ask: true));
         // 꺼도 장치를 알 수 없으면 물음
         Assert.True(AgvCheck.AskFirstUse(null, [], ask: false));
     }

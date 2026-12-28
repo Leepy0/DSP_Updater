@@ -990,7 +990,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 지우기 직전 확인 (작업 스레드가 기다림). 이 펌웨어 파일로 성공했던 AGV TYPE과 다르거나 EEPROM 값을 믿을 수 없으면 물음.
+    /// 지우기 직전 확인 (작업 스레드가 기다림). 이 펌웨어 파일로 성공했던 AGV TYPE과 다르거나 EEPROM 값을 믿을 수 없으면 물음. 초기 보드는 묻지 않음.
     /// 기본 버튼 · Esc는 '중단'(장치 변경 없음)
     /// </summary>
     private bool ConfirmTarget(AgvIdentity? agv, FirmwareImage image)
@@ -1001,7 +1001,8 @@ public partial class MainWindow : Window
         if (reason == null)
         {
             if (AgvCheck.AskFirstUse(agv, known, _confirmFirst)) return ConfirmFirstUse(agv, image);
-            if (known.Length == 0) AddLog(LogLevel.Info, $"대상 확인 생략: 처음 쓰는 펌웨어 파일 ({AgvSummary(agv)}), 설정에서 끔");
+            if (agv is { Initial: true }) AddLog(LogLevel.Info, "대상 확인 생략: 초기 보드");
+            else if (known.Length == 0) AddLog(LogLevel.Info, $"대상 확인 생략: 처음 쓰는 펌웨어 파일 ({AgvSummary(agv)}), 설정에서 끔");
             return true;
         }
         AddLog(LogLevel.Warn, $"대상 확인: {reason}");
@@ -1019,7 +1020,7 @@ public partial class MainWindow : Window
     /// </summary>
     private bool ConfirmFirstUse(AgvIdentity? agv, FirmwareImage image)
     {
-        string dev = agv is { Blank: false, ChecksumOk: true } a ? $"TYPE {a.Type} · ID {a.Id}" : "TYPE, ID 모름";
+        string dev = agv is { ChecksumOk: true } a ? $"TYPE {a.Type} · ID {a.Id}" : "TYPE, ID 모름";
         string key = $"{image.Path}|{image.Crc32:X8}|{dev}";
         if (_firstUseOk.Contains(key)) return true;
         AddLog(LogLevel.Warn, $"대상 확인: 처음 쓰는 펌웨어 파일 ({dev})");
@@ -1034,7 +1035,7 @@ public partial class MainWindow : Window
     }
 
     private static string AgvSummary(AgvIdentity? a) =>
-        a == null ? "TYPE, ID 모름" : a.Blank ? "EEPROM 비어 있음" : $"TYPE {a.Type} · ID {a.Id}";
+        a == null ? "TYPE, ID 모름" : a.Initial ? "초기 보드" : $"TYPE {a.Type} · ID {a.Id}";
 
     /// <summary>
     /// 지우는 중 변환기가 빠졌을 때: 장치가 아직 지우는 중일 수 있으므로 정해진 시간 동안 '전원 끄지 말 것'을 세어 보여 줌.
@@ -1716,12 +1717,12 @@ public partial class MainWindow : Window
         return dev;
     }
 
-    /// <summary>EEPROM에서 읽은 AGV TYPE·ID 표시. 체크섬 불일치 · 빈 EEPROM은 주의 색</summary>
+    /// <summary>EEPROM에서 읽은 AGV TYPE·ID 표시. 체크섬 불일치 · 범위 밖 값은 주의 색, 초기 보드는 기본색</summary>
     private void ShowAgv(AgvIdentity a)
     {
-        AgvText.Text = a.Blank ? "EEPROM 비어 있음" : $"TYPE {a.Type} · ID {a.Id}";
+        AgvText.Text = a.Initial ? "초기 보드" : $"TYPE {a.Type} · ID {a.Id}";
         AgvText.ToolTip = a.Text;
-        if (a.Blank || !a.ChecksumOk || !a.InRange)
+        if (!a.Initial && (!a.ChecksumOk || !a.InRange))
             AgvText.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
         else
             AgvText.ClearValue(TextBlock.ForegroundProperty);
