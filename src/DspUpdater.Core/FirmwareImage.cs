@@ -195,18 +195,21 @@ public sealed class FirmwareImage
         if (outside.Length > 0)
             issues.Add(new ImageIssue(true,
                 $"플래시 밖 주소 포함 ({string.Join(", ", outside.Select(a => $"0x{a:X6}"))}), 링커 cmd에서 RAM과 OTP 섹션 제외 필요"));
+        // 진입점 문제는 경고만: 파일 그대로 씀. 장치가 시작 안 해도 ROM 부트로 다시 쓸 수 있음
         ushort? e0 = WordAt(F2808.EntryPoint), e1 = WordAt(F2808.EntryPoint + 1);
         if (e0 is null || e1 is null)
-            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없음, 쓰면 장치가 시작 안 됨"));
+            issues.Add(new ImageIssue(false, "진입점(0x3F7FF6, codestart) 없음, 쓰면 장치가 시작 안 됨"));
         else if (!IsLongBranch(e0.Value))
-            issues.Add(new ImageIssue(true,
-                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB)이 아님, 쓰면 장치가 시작 안 됨 (DSP280x_CodeStartBranch.asm 확인)"));
+            issues.Add(new ImageIssue(false,
+                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB)이 아님, 쓰면 장치가 시작 안 될 수 있음 (DSP280x_CodeStartBranch.asm 확인)"));
         else
         {
             uint target = ((uint)(e0.Value & 0x3F) << 16) | e1.Value;
             if (!F2808.InFlash(target) && WordAt(target) is null)
                 issues.Add(new ImageIssue(false, $"진입점이 플래시 밖(0x{target:X6})으로 분기, 의도한 구성인지 확인"));
         }
+        if (Format == ImageFormat.IntelHex && (e0 is null || !IsLongBranch(e0.Value)))
+            issues.Add(new ImageIssue(false, "Intel HEX의 바이트 순서를 확인할 수 없음, .out 사용 권장"));
         for (uint a = F2808.CsmPwlStart; a <= F2808.CsmPwlEnd; a++)
         {
             ushort? v = WordAt(a);

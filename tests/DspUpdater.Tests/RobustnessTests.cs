@@ -596,11 +596,35 @@ public class ParserRobustnessTests
     }
 
     [Fact]
-    public void EntryPointMustBeLongBranch()
+    public void EntryPointNotLongBranch_IsWarningOnly()
     {
         var words = new SortedDictionary<uint, ushort> { [F2808.EntryPoint] = 0xFFFF, [F2808.EntryPoint + 1] = 0xFFFF };
         var issues = FirmwareImage.FromBytes(Encoding.ASCII.GetBytes(TestImages.IntelHex(words, false))).Validate();
-        Assert.Contains(issues, i => i.IsError && i.Message.Contains("LB"));
+        Assert.Contains(issues, i => !i.IsError && i.Message.Contains("LB"));
+        Assert.DoesNotContain(issues, i => i.IsError);
+    }
+
+    /// <summary>진입점이 없거나 한 워드뿐이거나 분기 명령이 아닌 .out도 끝까지 쓰고, 플래시는 파일 그대로</summary>
+    [Theory]
+    [InlineData(new ushort[0])]
+    [InlineData(new ushort[] { 0x1234 })]
+    [InlineData(new ushort[] { 0xFFFF, 0xFFFF })]
+    [InlineData(new ushort[] { 0x1234, 0x5678 })]
+    public void BadEntryPoint_StillUpdates(ushort[] entry)
+    {
+        var sections = new List<(string, uint, ushort[], uint)> { (".text", F2808.FlashStart, [0x1111, 0x2222, 0x3333], 0x20) };
+        if (entry.Length > 0) sections.Add(("codestart", F2808.EntryPoint, entry, 0x20));
+        FirmwareImage img = FirmwareImage.FromBytes(ObjectFile.BuildCoff(sections.ToArray(), F2808.FlashStart));
+        Assert.DoesNotContain(img.Validate(), i => i.IsError);
+
+        // 정상 펌웨어가 든 장치: 옛 진입점이 남지 않아야 함
+        var (first, s, _) = Sim.Make(new UpdateOptions());
+        s.Run(CancellationToken.None);
+        var dev = Sim.Reboot(first);
+        Sim.Session(dev, img, new UpdateOptions()).Run(CancellationToken.None);
+        Sim.AssertFlashMatches(dev, img);
+        Assert.Equal(entry.Length > 0 ? entry[0] : (ushort)0xFFFF, dev.Flash[F2808.EntryPoint - F2808.FlashStart]);
+        Assert.Equal(entry.Length > 1 ? entry[1] : (ushort)0xFFFF, dev.Flash[F2808.EntryPoint + 1 - F2808.FlashStart]);
     }
 
     [Fact]

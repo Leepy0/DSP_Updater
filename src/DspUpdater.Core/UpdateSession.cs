@@ -801,12 +801,17 @@ public sealed class UpdateSession
 
     // ───────────── 7. 진입점 ─────────────
 
-    /// <summary>검증까지 끝났으므로 취소를 받지 않음 (진입점 2워드, 0.1초)</summary>
+    /// <summary>
+    /// 검증까지 끝났으므로 취소를 받지 않음 (진입점 2워드, 0.1초).
+    /// 파일에 진입점이 없으면 지운 값(0xFFFF)이 기대 내용이라 쓰지 않고 확인만 함
+    /// </summary>
     private void WriteEntryPoint()
     {
         Begin(UpdateStage.Finalize, "마무리하는 중");
-        ushort[] entry = { _image.WordAt(F2808.EntryPoint)!.Value, _image.WordAt(F2808.EntryPoint + 1)!.Value };
-        _dev.Program(F2808.EntryPoint, entry, 2000, CancellationToken.None);
+        ushort[] entry = { _image.WordAt(F2808.EntryPoint) ?? 0xFFFF, _image.WordAt(F2808.EntryPoint + 1) ?? 0xFFFF };
+        if (!FirmwareImage.IsLongBranch(entry[0]))
+            Log(LogLevel.Warn, $"파일의 진입점이 없거나 분기 명령이 아님 (0x{entry[0]:X4} 0x{entry[1]:X4}), 파일 그대로 씀");
+        if (entry.Any(w => w != 0xFFFF)) _dev.Program(F2808.EntryPoint, entry, 2000, CancellationToken.None);
         uint crc = _dev.Crc32(F2808.EntryPoint, 2, 2000, CancellationToken.None);
         if (crc != Crc.Crc32Words(entry))
             throw new LinkException("진입점이 파일과 다름 (CRC 불일치)",

@@ -75,4 +75,4 @@ hex2000 app.out -boot -sci8 -b -o app.bin           # 권장 (형식이 분명�
 hex2000 app.out -i -romwidth 16 -memwidth 16 -o app.hex
 ```
 
-검사 항목: 모든 주소가 플래시(0x3E8000~0x3F7FFF) 안, 진입점(0x3F7FF6) 있음, CSM 암호 영역이 0xFFFF.
+검사 항목: 모든 주소가 플래시(0x3E8000~0x3F7FFF) 안, CSM 암호 영역이 0xFFFF. 어긋나면 쓰지 않습니다. 진입점(0x3F7FF6)이 없거나 분기 명령이 아니면 경고만 하고 파일 그대로 씁니다.
