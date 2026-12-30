@@ -127,7 +127,11 @@ public class TargetCheckTests
         // 처음 쓰는 펌웨어 파일이라는 이유만으로는 묻지 않음
         Assert.Null(AgvCheck.Reason(ok, []));
         Assert.Null(AgvCheck.Reason(ok, [181, 83]));
-        Assert.Contains("TYPE 83", AgvCheck.Reason(ok, [83]));
+        // TYPE이 달라도 묻지 않고 로그에만
+        Assert.Null(AgvCheck.Reason(ok, [83]));
+        Assert.Contains("TYPE 83", AgvCheck.TypeChange(ok, [83]));
+        Assert.Null(AgvCheck.TypeChange(ok, [181, 83]));
+        Assert.Null(AgvCheck.TypeChange(ok, []));
         // TYPE · ID가 모두 없으면 초기 보드: 묻지 않음. 하나만 없으면 물음
         Assert.Null(AgvCheck.Reason(new AgvIdentity(-1, -1, false, true), []));
         Assert.Null(AgvCheck.Reason(new AgvIdentity(-1, -1, false, true), [181]));

@@ -31,7 +31,8 @@ public sealed record AgvIdentity(int Type, int Id, bool ChecksumOk, bool Blank)
 }
 
 /// <summary>
-/// 지우기 전 대상 확인: 읽은 AGV TYPE이 이 펌웨어 파일로 성공했던 TYPE과 다르거나, EEPROM 값을 믿을 수 없으면 확인을 받음.
+/// 지우기 전 대상 확인: EEPROM을 못 읽었거나 값을 믿을 수 없을 때만 확인을 받음.
+/// TYPE이 이 펌웨어 파일로 성공했던 TYPE과 달라도 묻지 않음 (사용자 결정, 상세 로그에만 남김).
 /// TYPE과 ID가 모두 없는 초기 보드는 묻지 않음 (읽기 실패는 초기 보드가 아님).
 /// 플래시를 건드리기 전에 묻기 때문에 '중단'을 고르면 장치는 그대로
 /// </summary>
@@ -42,14 +43,18 @@ public static class AgvCheck
     /// <returns>확인이 필요하면 이유 한 줄, 아니면 null</returns>
     public static string? Reason(AgvIdentity? agv, IReadOnlyCollection<int> knownTypes)
     {
-        string known = string.Join(", ", knownTypes.OrderBy(t => t));
         if (agv == null)
-            return "장치 TYPE 확인 불가" + (knownTypes.Count > 0 ? $", 이 펌웨어는 TYPE {known}에 쓰던 파일" : "");
+            return "장치 TYPE 확인 불가" + (knownTypes.Count > 0 ? $", 이 파일의 이전 성공 TYPE {Known(knownTypes)}" : "");
         if (agv.Initial) return null;
         if (!agv.ChecksumOk) return $"장치 EEPROM 체크섬 불일치 (읽은 값 TYPE {agv.Type} · ID {agv.Id})";
         if (!agv.InRange) return $"장치 EEPROM 값이 범위 밖 (TYPE {agv.Type} · ID {agv.Id})";
-        if (knownTypes.Count > 0 && !knownTypes.Contains(agv.Type))
-            return $"장치는 TYPE {agv.Type} · ID {agv.Id}, 이 펌웨어는 TYPE {known}에 쓰던 파일";
         return null;
     }
+
+    /// <summary>TYPE이 이 파일로 성공했던 TYPE과 다르면 로그용 한 줄, 아니면 null</summary>
+    public static string? TypeChange(AgvIdentity? agv, IReadOnlyCollection<int> knownTypes) =>
+        agv is { Initial: false } && knownTypes.Count > 0 && !knownTypes.Contains(agv.Type)
+            ? $"장치 TYPE {agv.Type} · ID {agv.Id}, 이 파일의 이전 성공 TYPE {Known(knownTypes)}" : null;
+
+    private static string Known(IReadOnlyCollection<int> types) => string.Join(", ", types.OrderBy(t => t));
 }

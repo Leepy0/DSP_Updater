@@ -1091,7 +1091,7 @@ public partial class MainWindow : Window
     private static extern uint SetThreadExecutionState(uint flags);
 
     /// <summary>
-    /// 지우기 직전 확인 (작업 스레드가 기다림). 이 펌웨어 파일로 성공했던 AGV TYPE과 다르거나 EEPROM 값을 믿을 수 없으면 물음. 초기 보드는 묻지 않음.
+    /// 지우기 직전 확인 (작업 스레드가 기다림). EEPROM을 못 읽었거나 값을 믿을 수 없으면 물음. 초기 보드이거나 TYPE이 다른 것만으로는 묻지 않음.
     /// 기본 버튼 · Esc는 '중단'(장치 변경 없음)
     /// </summary>
     private bool ConfirmTarget(AgvIdentity? agv, FirmwareImage image)
@@ -1102,6 +1102,7 @@ public partial class MainWindow : Window
         if (reason == null)
         {
             if (agv is { Initial: true }) AddLog(LogLevel.Info, "대상 확인 생략: 초기 보드");
+            if (AgvCheck.TypeChange(agv, known) is string change) AddLog(LogLevel.Info, $"대상 확인 생략: {change}");
             return true;
         }
         // 성공 기록도 TYPE도 없으면 비교할 것이 없으므로, 같은 파일은 프로그램을 켜 둔 동안 한 번만 물음
@@ -1280,7 +1281,7 @@ public partial class MainWindow : Window
         if (_session?.FlashTouched == true)
         {
             // 지우기부터 진입점 기록까지는 장치에 펌웨어가 없음: 쓰기 · 검증 중에도 같은 주의 표시
-            SetState(IcoWarn, "전원 끄지 말 것, 케이블 빼지 말 것", p.Message, "SystemFillColorCautionBrush");
+            SetState(IcoWarn, "업데이트 진행중", p.Message, "SystemFillColorCautionBrush");
         }
         else
             SetState(IcoSync, StageName(p.Stage), p.Message, null);

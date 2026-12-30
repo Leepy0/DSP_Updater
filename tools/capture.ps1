@@ -261,7 +261,7 @@ Key "{F5}"; WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-N
 # 연속 작업: 다음 장치를 기다리는 동안과 다음 장치 작업 중에도 직전 장치에서 바뀐 값이 보이는지
 ClickEl (Find "연속 작업" $win); Key "{F5}"
 WaitName "다음 장치 대기 (2번째)" 120 | Out-Null; Start-Sleep 4; Shot "49-chain-waiting-params"
-WaitName "전원 끄지 말 것, 케이블 빼지 말 것" 30 | Out-Null; Shot "50-chain-next-running"
+WaitName "업데이트 진행중" 30 | Out-Null; Shot "50-chain-next-running"
 WaitName "다음 장치 대기 (3번째)" 120 | Out-Null; Key "{ESC}"; Start-Sleep 1; Shot "51-chain-wait-ended"
 $p.Kill(); Start-Sleep 2
 # 자동 적용 대상이 아닌 TYPE, 초기 보드: 펌웨어만 쓰고 성공
