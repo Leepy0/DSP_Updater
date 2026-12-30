@@ -262,7 +262,7 @@ Key "{F5}"; WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-N
 ClickEl (Find "연속 작업" $win); Key "{F5}"
 WaitName "다음 장치 대기 (2번째)" 120 | Out-Null; Start-Sleep 4; Shot "49-chain-waiting-params"
 WaitName "업데이트 진행중" 30 | Out-Null; Shot "50-chain-next-running"
-WaitName "다음 장치 대기 (3번째)" 120 | Out-Null; Key "{ESC}"; Start-Sleep 1; Shot "51-chain-wait-ended"
+WaitName "다음 장치 대기 (2번째)" 120 | Out-Null; Key "{ESC}"; Start-Sleep 1; Shot "51-chain-wait-ended"
 $p.Kill(); Start-Sleep 2
 # 자동 적용 대상이 아닌 TYPE, 초기 보드: 펌웨어만 쓰고 성공
 foreach ($t in @('143:5', '69-preset-other-type'), @('65535:65535', '70-preset-initial-board')) {
@@ -273,7 +273,6 @@ foreach ($t in @('143:5', '69-preset-other-type'), @('65535:65535', '70-preset-i
   WaitApp $p
   [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
   Key "{F5}"; Start-Sleep 3
-  if ($t[0] -eq '143:5') { $b = Find "이 장치에 쓰기" $AE::RootElement; for ($i = 0; $i -lt 10 -and -not $b; $i++) { Start-Sleep 1; $b = Find "이 장치에 쓰기" $AE::RootElement }; if ($b) { ClickEl $b } }
   WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-Null; Start-Sleep 1; Shot $t[1]
   $p.Kill(); Start-Sleep 2
 }

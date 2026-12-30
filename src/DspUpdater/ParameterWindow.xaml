@@ -136,7 +136,7 @@
                 <DockPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
                     <StackPanel x:Name="TypePanel" Orientation="Horizontal" Margin="0,0,16,0" Visibility="Collapsed">
                         <TextBlock Text="대상 TYPE" Style="{StaticResource Caption}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                        <TextBox x:Name="TypeBox" Width="72" MinHeight="36" MaxLength="3" VerticalContentAlignment="Center" TextChanged="OnTypeChanged"
+                        <TextBox x:Name="TypeBox" Width="104" MinHeight="36" MaxLength="3" VerticalContentAlignment="Center" TextChanged="OnTypeChanged"
                                  AutomationProperties.Name="대상 TYPE 입력" ToolTip="다른 TYPE의 장치에는 적용 안 함, 비우면 모든 TYPE" />
                     </StackPanel>
                     <TextBlock x:Name="NoteText" Style="{StaticResource Caption}" VerticalAlignment="Center" />
