@@ -187,6 +187,7 @@ public partial class MainWindow
         _session = null;
         _cts = new CancellationTokenSource();
         _running = true;
+        SetStartNote("");
         SetRunningUi();
         _stepsShown = false;            // 지우기 · 쓰기 단계가 없는 작업
         UpdateStepVisibility();
@@ -236,7 +237,7 @@ public partial class MainWindow
             ShowLinkFailure(ex, opened);
             var (what, fix) = Explain(ex, port, opened, touched: false);
             // F5는 펌웨어 업데이트이므로 여기서는 파라미터 읽기 단축키로 안내
-            fix = fix.Replace("다시 시도(F5)", "파라미터 다시 읽기(Ctrl+E)", StringComparison.Ordinal);
+            fix = fix.Replace("다시 시도 (F5)", "파라미터 다시 읽기(Ctrl+E)", StringComparison.Ordinal);
             ShowResult(false, "파라미터 읽기 실패, 장치 변경 없음", $"{what}\n{fix}");
             Notify(ok: false);
         }

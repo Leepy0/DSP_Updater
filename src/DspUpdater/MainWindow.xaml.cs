@@ -574,6 +574,13 @@ public partial class MainWindow : Window
         foreach (Window w in Application.Current.Windows) App.ApplyTitleBar(w);
     }
 
+    /// <summary>시작 버튼 옆 자동 적용 안내: 실제로 쓰는 동안 '적용 중', 성공하면 '적용 완료' (시작 전, 실패, 취소는 없음)</summary>
+    private void SetStartNote(string text)
+    {
+        StartNote.Text = text;
+        StartNote.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SyncMenus()
     {
         Baud115.IsChecked = _baud == 115200;
@@ -587,9 +594,6 @@ public partial class MainWindow : Window
         ParametersMenu.IsEnabled = ParametersButton.IsEnabled = PresetLink.IsEnabled = !_running;
         PresetLinkText.Text = _preset.Values.Count > 0 ? PresetSummary(3) : "적용할 값 설정…";
         PresetLink.ToolTip = _preset.Values.Count > 0 ? $"{string.Join("\n", _preset.Texts)}\n\n클릭해서 변경" : null;
-        // 파라미터 칸은 왼쪽에 있으므로, 시작을 누르기 전에 함께 바뀌는 값이 있음을 버튼 옆에도
-        StartNote.Text = _paramAfter ? $"파라미터 {_preset.Values.Count}개도 적용" : "";
-        StartNote.Visibility = _paramAfter ? Visibility.Visible : Visibility.Collapsed;
         string theme = _settings.Get("Theme", "System");
         ThemeSystem.IsChecked = theme == "System";
         ThemeLight.IsChecked = theme == "Light";
@@ -824,6 +828,7 @@ public partial class MainWindow : Window
         _session = null;
         _cts = new CancellationTokenSource();
         _running = true;
+        SetStartNote("");
         _lastFailed = false;
         _lastOk = false;
         foreach (StepItem s in _steps) s.Reset();
@@ -865,7 +870,9 @@ public partial class MainWindow : Window
             {
                 foreach (StepItem s in _steps) s.Complete();
                 SetState(IcoSync, "업데이트 완료, 파라미터 적용 중", "전원 끄지 말 것, 케이블 빼지 말 것", null);
+                SetStartNote($"파라미터 {preset.Values.Count}개 적용 중");
                 (paramOk, AgvIdentity? edited, paramNote, paramLog) = await ApplyPreset(_session!.Parameters(), preset);
+                SetStartNote(paramOk ? $"파라미터 {preset.Values.Count}개 적용 완료" : "");
                 device = edited ?? device;
             }
             _settings.Set("LastResult", $"{(paramOk ? "ok" : "fail")}|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
@@ -882,7 +889,7 @@ public partial class MainWindow : Window
                 _rewrite = false;       // 펌웨어는 이미 다시 썼음
                 // 값이 다른 장치가 섞이지 않게 연속 작업도 여기서 멈춤. 다시 시도하면 같은 펌웨어는 건너뛰고 파라미터만 다시 적용
                 ShowResult(false, "업데이트 완료, 파라미터 적용 실패",
-                    $"{agv}\n{paramNote}\n케이블과 전원 유지, 다시 시도(F5) 또는 파라미터 읽기(Ctrl+E)로 확인");
+                    $"{agv}\n{paramNote}\n케이블과 전원 유지, 다시 시도 (F5) 또는 파라미터 읽기(Ctrl+E)로 확인");
                 M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
                 Notify(ok: false);
             }
@@ -915,7 +922,7 @@ public partial class MainWindow : Window
                 AddLog(LogLevel.Warn, _closeAfterRun ? "창 닫기로 중단" : "사용자 취소");
                 AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
                 ShowResult(false, touched ? "취소됨, 장치에 펌웨어 없음" : "취소됨, 장치 변경 없음", touched
-                    ? "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"
+                    ? "다시 시도 (F5)"
                     : "");
             }
         }
@@ -1033,12 +1040,12 @@ public partial class MainWindow : Window
         int left = (int)Math.Ceiling((_holdUntil - DateTime.UtcNow).TotalSeconds);
         if (left > 0)
         {
-            SetState(IcoWarn, $"장치 전원 끄지 말 것 ({left}초)", $"{_holdInfo.What}\n{left}초 뒤 변환기 다시 꽂기, 장치 전원 껐다 켜기, 다시 시도(F5)",
+            SetState(IcoWarn, $"장치 전원 끄지 말 것 ({left}초)", $"{_holdInfo.What}\n{left}초 뒤 변환기 다시 꽂기, 장치 전원 껐다 켜기, 다시 시도 (F5)",
                 "SystemFillColorCriticalBrush");
             return;
         }
         _holdTimer.Stop();
-        SetState(IcoError, _holdInfo.Title, "이제 전원 꺼도 됨\n변환기 다시 꽂고, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)",
+        SetState(IcoError, _holdInfo.Title, "이제 전원 꺼도 됨\n변환기 다시 꽂고, 다시 시도 (F5)",
             "SystemFillColorCriticalBrush");
     }
 
@@ -1046,12 +1053,12 @@ public partial class MainWindow : Window
     private static (string What, string Fix) Explain(Exception ex, string port, bool opened, bool touched)
     {
         string retry = touched
-            ? "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"
-            : "장치 전원 껐다 켜고 다시 시도(F5)";
+            ? "다시 시도 (F5)"
+            : "장치 전원 껐다 켜고 다시 시도 (F5)";
         return ex switch
         {
-            UnauthorizedAccessException when !opened => ($"{port}: 다른 프로그램에서 사용 중", "SDFlash나 터미널 프로그램 닫고 다시 시도(F5)"),
-            IOException or ArgumentException when !opened => ($"{port} 열기 실패", "USB-시리얼 변환기 다시 꽂고 다시 시도(F5)"),
+            UnauthorizedAccessException when !opened => ($"{port}: 다른 프로그램에서 사용 중", "SDFlash나 터미널 프로그램 닫고 다시 시도 (F5)"),
+            IOException or ArgumentException when !opened => ($"{port} 열기 실패", "USB-시리얼 변환기 다시 꽂고 다시 시도 (F5)"),
             IOException or UnauthorizedAccessException or TimeoutException => ("통신 끊김, 케이블과 USB 변환기 확인", retry),
             LinkException le => (le.Message, le.Fix ?? retry),
             DeviceException { Command: Cmd.Erase or Cmd.Program } de =>
@@ -1169,6 +1176,7 @@ public partial class MainWindow : Window
     {
         if (_running || _loading) return;
         _idleGen++;
+        SetStartNote("");
         ShowPortState();
         SetDeviceLink(DeviceLink.None);
         _lastFailed = false;
