@@ -245,15 +245,15 @@ public sealed class UpdateSession
     private (string What, string Fix) Friendly(UpdateStage stage) => stage switch
     {
         UpdateStage.LoadStage1 => ("ROM 부트 통신 불안정",
-            "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로"),
+            "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도 (F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로"),
         UpdateStage.SwitchBaud => ("속도 전환 중 응답 없음",
-            "장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 크리스탈 주파수 확인"),
+            "장치 전원 껐다 켜고 다시 시도 (F5)\n반복되면 설정 › 고급 설정에서 크리스탈 주파수 확인"),
         UpdateStage.LoadKernel => ("로더 전송 중 통신 끊김",
-            "장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정에서 통신 속도를 115,200으로"),
+            "장치 전원 껐다 켜고 다시 시도 (F5)\n반복되면 설정에서 통신 속도를 115,200으로"),
         UpdateStage.Erase or UpdateStage.Program or UpdateStage.Verify or UpdateStage.Finalize when FlashTouched =>
             ("펌웨어 쓰는 중 통신 끊김",
-             "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)"),
-        _ => ("장치 응답 없음", "케이블 확인, 장치 전원 껐다 켜고 다시 시도(F5)"),
+             "다시 시도 (F5)"),
+        _ => ("장치 응답 없음", "케이블 확인, 장치 전원 껐다 켜고 다시 시도 (F5)"),
     };
 
     // ───────────── 0. 장치 대기 (자동 보율 맞춤) ─────────────
@@ -280,9 +280,9 @@ public sealed class UpdateSession
             {
                 if (noise > 0)
                     throw new LinkException("응답은 있으나 업데이트 모드 아님",
-                        "업데이트용 케이블인지 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
+                        "업데이트용 케이블인지 확인, 다시 시도 (F5)");
                 throw new LinkException($"{limit}초 동안 장치 응답 없음",
-                    "케이블과 COM 포트 확인, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)") { NoResponse = true };
+                    "케이블과 COM 포트 확인, 다시 시도 (F5)") { NoResponse = true };
             }
             List<byte> got = AskRom(out bool quiet);
             if (quiet && got.Contains((byte)'A'))
@@ -290,7 +290,7 @@ public sealed class UpdateSession
                 if (noise == 0 && got.Count == 1) break;
                 // 응답이 늦게 와서 'A'를 한 번 더 보냈다면 ROM이 그것을 키 바이트로 받아 echo함 → 이 상태로는 1단 로더가 안 들어감
                 if (noise == 0 && got.All(b => b == 'A'))
-                    throw new LinkException("ROM 부트 응답 지연", "장치 전원 껐다 켜고 다시 시도(F5)");
+                    throw new LinkException("ROM 부트 응답 지연", "장치 전원 껐다 켜고 다시 시도 (F5)");
                 // AGV 앱이 보낸 데이터에 우연히 'A'가 있을 수 있음: 부트 테이블 첫 바이트의 echo로 ROM인지 확인
                 _link.Write(new[] { BootKeyLow });
                 if (_link.ReadByte(200) == BootKeyLow)
@@ -474,7 +474,7 @@ public sealed class UpdateSession
             {
                 Log(LogLevel.Error, echo < 0 ? $"ROM echo 없음 ({i}번째 바이트)" : $"ROM echo 불일치 ({i}번째 바이트, 보냄 0x{stream[i]:X2}, 받음 0x{echo:X2})");
                 throw new LinkException(echo < 0 ? "ROM 부트 응답 끊김" : "ROM 부트 통신 불안정",
-                    "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로");
+                    "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도 (F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로");
             }
         }
 
@@ -496,8 +496,8 @@ public sealed class UpdateSession
         _link.DiscardInput();
         var (role, _, _) = _dev.Ping(300, 6, ct);
         if (role == 2)
-            throw new LinkException("이전 업데이트의 플래시 커널이 아직 실행 중", "장치 전원 껐다 켜고 다시 시도(F5)");
-        if (role != 1) throw new LinkException($"1단 로더가 아닌 장치 응답 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
+            throw new LinkException("이전 업데이트의 플래시 커널이 아직 실행 중", "장치 전원 껐다 켜고 다시 시도 (F5)");
+        if (role != 1) throw new LinkException($"1단 로더가 아닌 장치 응답 (role {role})", "장치 전원 껐다 켜고 다시 시도 (F5)");
         Report(0.5, $"{_opt.SafeBaud} bps 연결");
 
         if (_opt.TargetBaud > _opt.SafeBaud) RaiseBaud(lspclkHz, ct);
@@ -633,7 +633,7 @@ public sealed class UpdateSession
         }
         Thread.Sleep(50);
         var (role, major, minor) = _dev.Ping(300, 6, ct);
-        if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 껐다 켜고 다시 시도(F5)");
+        if (role != 2) throw new LinkException($"플래시 커널 시작 실패 (role {role})", "장치 전원 껐다 켜고 다시 시도 (F5)");
         SetKernel(major, minor);
         string api = _dev.LastPingExtra is ushort v ? $", Flash API 0x{v:X4}" : "";
         Log(LogLevel.Info, $"플래시 커널 v{major}.{minor} 실행 ({total} 워드, {Elapsed(UpdateStage.LoadKernel):0.0}초{api})");
@@ -726,7 +726,7 @@ public sealed class UpdateSession
                 // USB-시리얼이 빠지면 커널 응답을 확인할 수 없음: 장치는 아직 지우는 중일 수 있으므로 바로 전원을 끄라고 하지 않음
                 Log(LogLevel.Error, $"섹터 {name} 지우는 중 COM 포트 끊김 ({io.Message})");
                 throw new LinkException("지우는 중 USB 변환기 분리됨, 장치는 아직 지우는 중일 수 있음",
-                    $"{EraseHoldSeconds}초 동안 장치 전원 끄지 말 것\n그다음 변환기 다시 꽂고, 장치 전원 껐다 켜고 다시 시도(F5)", io.Message)
+                    $"{EraseHoldSeconds}초 동안 장치 전원 끄지 말 것\n그다음 변환기 다시 꽂고, 장치 전원 껐다 켜고 다시 시도 (F5)", io.Message)
                     { HoldPowerSeconds = EraseHoldSeconds };
             }
             catch (LinkException le)
@@ -766,7 +766,7 @@ public sealed class UpdateSession
             Thread.Sleep(1000);
         }
         throw new LinkException($"섹터 {sector} 지우기 중 장치 응답 끊김",
-            "이제 전원 꺼도 됨\n케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)");
+            "이제 전원 꺼도 됨\n다시 시도 (F5)");
     }
 
     // ───────────── 5. 쓰기 ─────────────
@@ -797,7 +797,7 @@ public sealed class UpdateSession
             uint actual = _dev.Crc32(r.Address, (uint)r.Words.Length, 15000, ct);
             if (actual != expected)
                 throw new LinkException("쓴 내용이 파일과 다름 (CRC 불일치)",
-                    "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정에서 통신 속도를 115,200으로 바꾸거나 USB 변환기 교체",
+                    "다시 시도 (F5)\n반복되면 설정에서 통신 속도를 115,200으로 바꾸거나 USB 변환기 교체",
                     $"검증 실패: 0x{r.Address:X6}부터 {r.Words.Length} 워드 CRC 불일치 (기대 0x{expected:X8}, 장치 0x{actual:X8})");
             Report((double)(i + 1) / regions.Count, $"검증 중 {i + 1}/{regions.Count}");
         }
@@ -820,7 +820,7 @@ public sealed class UpdateSession
         uint crc = _dev.Crc32(F2808.EntryPoint, 2, 2000, CancellationToken.None);
         if (crc != Crc.Crc32Words(entry))
             throw new LinkException("진입점이 파일과 다름 (CRC 불일치)",
-                "케이블 꽂은 채 장치 전원 껐다 켜고 다시 시도(F5)", $"진입점 CRC 불일치 (기대 0x{Crc.Crc32Words(entry):X8}, 장치 0x{crc:X8})");
+                "다시 시도 (F5)", $"진입점 CRC 불일치 (기대 0x{Crc.Crc32Words(entry):X8}, 장치 0x{crc:X8})");
         Report(1, "마무리 완료");
     }
 
