@@ -213,7 +213,9 @@ public sealed class FirmwareImage
         else
         {
             uint target = ((uint)(e0.Value & 0x3F) << 16) | e1.Value;
-            if (!F2808.InFlash(target) && WordAt(target) is null)
+            if (F2808.InFlash(target) && WordAt(target) is null or 0xFFFF)
+                issues.Add(new ImageIssue(false, $"진입점이 가리키는 주소(0x{target:X6})에 코드 없음, 쓰면 장치 시작 불가 가능성 있음"));
+            else if (!F2808.InFlash(target) && WordAt(target) is null)
                 issues.Add(new ImageIssue(false, $"진입점이 플래시 밖(0x{target:X6})으로 분기, 의도한 구성인지 확인"));
         }
         if (Format == ImageFormat.IntelHex && (e0 is null || !IsLongBranch(e0.Value)))
@@ -232,6 +234,21 @@ public sealed class FirmwareImage
         if (!issues.Any(i => i.IsError) && !KeepsBootloader && UsedSectors.Count < 4)
             issues.Add(new ImageIssue(false, $"펌웨어 미사용 섹터도 지우기 (사용 섹터: {UsedSectorText})"));
         return issues;
+    }
+
+    /// <summary>읽은 뒤 디스크의 파일이 다른 내용으로 바뀌었는지. 없어졌거나 빌드 중이라 읽을 수 없어도 바뀐 것으로 봄</summary>
+    public bool ChangedOnDisk((DateTime WrittenUtc, long Length) stamp)
+    {
+        try
+        {
+            var fi = new FileInfo(Path);
+            if (!fi.Exists) return true;
+            return (fi.LastWriteTimeUtc, fi.Length) != stamp && Load(Path).Crc32 != Crc32;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or ArgumentException)
+        {
+            return true;
+        }
     }
 
     private static IReadOnlyList<Block> BuildSegments(SortedDictionary<uint, ushort> words)

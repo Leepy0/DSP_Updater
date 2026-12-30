@@ -65,7 +65,10 @@ public partial class MainWindow : Window
     private bool _autoRun;              // 지금 작업이 연속 작업(다음 장치 자동 대기)으로 시작됐는지
     private bool _rewrite;              // 지금(또는 실패한) 작업이 처음부터 다시 쓰기인지: 다시 시도와 연속 작업이 이어받음
     private bool _followResults = true; // 결과 기록이 최신 줄에 있음 (위로 올려 읽는 중이면 false)
-    private int _chainCount;            // 연속 작업에서 이어서 성공한 대수
+    private int _chainCount;            // 연속 작업에서 이어서 성공한 대수 (실패 후 다시 시도해도 이어서 셈)
+    private readonly HashSet<(int Type, int Id)> _chainSeen = [];   // 이미 센 AGV: 전원만 껐다 켠 같은 AGV를 두 번 세지 않게
+    private uint _chainCrc;             // 세고 있는 펌웨어
+    private string? _resumePort;        // 연속 작업 대기 중 분리된 포트: 다시 연결하면 이어서 대기
     private string _prevDone = "";      // 연속 작업: 직전 장치 요약 (다음 장치 대기 화면에 계속 표시)
     private string _prevParams = "";    // 연속 작업: 직전 장치에서 바뀐 파라미터 (같은 화면에 표시, 적용을 안 켰으면 빈 값)
     private bool _countdown;            // 다음 장치 대기까지 3초 세는 중
@@ -99,7 +102,10 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnShowTable(this, new RoutedEventArgs())), Key.T, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnParameters(this, new RoutedEventArgs())), Key.E, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(ChooseFolder), Key.O, ModifierKeys.Control | ModifierKeys.Shift));
+        IReadOnlyList<ResultEntry> interrupted = AppLog.RecordInterrupted();
         foreach (ResultEntry r in AppLog.Recent(200)) AddResult(r, scroll: false);
+        // 엑셀을 닫아 밀린 결과가 저장되면 알림
+        AppLog.HistoryBlockedChanged += () => Dispatcher.BeginInvoke(ShowHistoryBlocked);
         Loaded += (_, _) => { if (_results.Count > 0) LogList.ScrollIntoView(_results[^1]); };
         StepList.ItemsSource = _steps;
         // 기사에게 의미 있는 4단계로 묶어 보여 줌 (내부 단계 이름 · 시간은 상세 로그에)
@@ -141,6 +147,17 @@ public partial class MainWindow : Window
         };
         InitAppUpdate();
         Loaded += (_, _) => StartButton.Focus();
+        if (interrupted.Count > 0) _interrupted = interrupted[^1];
+        ShowInterrupted();
+    }
+
+    private ResultEntry? _interrupted;  // 지난 실행에서 쓰는 도중 끝난 작업: 다시 시작할 때까지 안내
+
+    private void ShowInterrupted()
+    {
+        if (_interrupted is not ResultEntry r) return;
+        SetState(IcoError, "지난 작업 중단됨, 장치에 펌웨어 없음",
+            $"{r.AgvText}, {r.TimeText}, {Path.GetFileName(r.File)}\n케이블 꽂은 채 장치 전원 껐다 켜고 다시 업데이트", "SystemFillColorCriticalBrush");
     }
 
     // ───────────── 펌웨어 파일 ─────────────
@@ -474,7 +491,7 @@ public partial class MainWindow : Window
             AddLog(LogLevel.Warn, $"{select} 분리됨");
         }
         PortInfo? pick = null;
-        if (preferNew && before.Count > 0) pick = ports.FirstOrDefault(p => !before.Contains(p.Name));
+        if (preferNew && (before.Count > 0 || _lostPort != null)) pick = ports.FirstOrDefault(p => !before.Contains(p.Name));
         pick ??= ports.FirstOrDefault(p => p.Name == (_lostPort ?? select));
         if (_lostPort == null)
             pick ??= ports.FirstOrDefault(p => p.LooksUsbSerial) ?? ports.FirstOrDefault();
@@ -487,7 +504,18 @@ public partial class MainWindow : Window
         else if (manual) ShowToast(ports.Count > 0 ? $"포트 {ports.Count}개 찾음" : "포트 없음");
         bool changed = SelectedPort != was;
         // 마우스나 USB 메모리만 꽂아도 여기로 옴. 결과 화면(다시 시도 안내, 장치에 펌웨어 없음 등)을 지우지 않고 연결 막대만 바꿈
-        if (first || (changed && !_lastOk && !_lastFailed)) SetIdle();
+        if (_resumePort != null)
+        {
+            ShowPortState();
+            SetIdleControls();
+            // 다른 USB 자리에 꽂으면 번호가 바뀜: 새로 생긴 USB 시리얼 포트도 같은 변환기로 봄
+            if (_autoNext && preferNew && pick != null && (pick.Name == _resumePort || (!before.Contains(pick.Name) && pick.LooksUsbSerial)))
+            {
+                AddLog(LogLevel.Info, $"{pick.Name} 다시 연결, 연속 작업 재개");
+                StartUpdate(auto: true, _rewrite);
+            }
+        }
+        else if (first || (changed && !_lastOk && !_lastFailed)) SetIdle();
         else
         {
             if (changed) _idleGen++;        // 다음 장치 대기 3초를 세는 중이면 멈춤: 다른 포트로 이어 가지 않게
@@ -554,6 +582,7 @@ public partial class MainWindow : Window
         _autoNext = on;
         _settings.Set("AutoNext", _autoNext);
         _settings.Save();
+        if (!on && _resumePort != null) SetIdle();
         SyncMenus();
     }
 
@@ -728,6 +757,11 @@ public partial class MainWindow : Window
     {
         if (_running) RequestCancel();
         else if (_countdown) StopCountdown();
+        else if (_resumePort != null)
+        {
+            SetIdle();
+            ShowToast("연속 작업 정지");
+        }
     }
 
     /// <summary>시작: 다음 장치 대기 3초를 세는 중이면 기다리지 않고 바로 연속 작업으로</summary>
@@ -738,7 +772,7 @@ public partial class MainWindow : Window
             _countdownStop = true;
             StartUpdate(auto: true, _rewrite);
         }
-        else StartUpdate(auto: false, _lastFailed && _rewrite);
+        else StartUpdate(auto: _resumePort != null, (_lastFailed || _resumePort != null) && _rewrite);
     }
 
     private void StopCountdown()
@@ -806,22 +840,39 @@ public partial class MainWindow : Window
     private async void StartUpdate(bool auto, bool rewrite)
     {
         if (_running) return;
-        if (!EnsureImageCurrent() || _image == null || !_imageOk) return;
+        if (!EnsureImageCurrent() || _image == null || !_imageOk)
+        {
+            if (auto) ChainStopped("펌웨어 파일 확인 필요");
+            return;
+        }
         // 자동으로 이어진 연속 작업은 다음 장치를 기다림: 아직 꽂혀 있는 직전 장치의 커널에 붙지 않게
         UpdateOptions opt = Options() with { ReuseKernel = !auto, RewriteAll = rewrite };
         if (SelectedPort is not string port)
         {
-            ShowNotice("COM 포트 없음", "USB-시리얼 변환기 연결", "");
+            if (auto) PauseChain(_lostPort ?? "");
+            else ShowNotice("COM 포트 없음", "USB-시리얼 변환기 연결", "");
             return;
         }
 
-        if (PrepareLoaders(_image, opt) is not LoaderSet loaders) return;
+        if (PrepareLoaders(_image, opt) is not LoaderSet loaders)
+        {
+            if (auto) ChainStopped("로더 확인 필요");
+            return;
+        }
 
         FirmwareImage image = _image;
         ParamPreset? preset = _paramAfter ? _preset : null;
         _autoRun = auto;
         _rewrite = rewrite;
-        if (!auto) _chainCount = 0;
+        // 새 묶음을 시작할 때만 0부터: 실패 후 다시 시도는 이어서 셈
+        if (!auto && !_lastFailed || _chainCrc != image.Crc32)
+        {
+            _chainCount = 0;
+            _chainSeen.Clear();
+            _chainCrc = image.Crc32;
+        }
+        _resumePort = null;
+        _interrupted = null;
         _waitSeconds = opt.WaitDeviceSeconds;
         _liveBaud = opt.RomBaud;
         _holdTimer?.Stop();
@@ -829,6 +880,7 @@ public partial class MainWindow : Window
         _cts = new CancellationTokenSource();
         _running = true;
         SetStartNote("");
+        KeepAwake(true);
         _lastFailed = false;
         _lastOk = false;
         foreach (StepItem s in _steps) s.Reset();
@@ -846,6 +898,9 @@ public partial class MainWindow : Window
         CancellationToken ct = _cts.Token;
         bool opened = false;
         bool chainNext = false;
+        bool fileChanged = false;
+        var stamp = _imageStamp;
+        RunMarker? marker = null;       // 지우기부터 끝날 때까지: 도중에 PC가 꺼지면 다음 실행 때 안내
         ISerialLink? link = null;       // 파라미터 적용이 이어서 쓰므로 끝날 때 닫음
         var sw = Stopwatch.StartNew();
         double Waited() => (_session?.ExcludedWait ?? TimeSpan.Zero).TotalSeconds;
@@ -860,25 +915,35 @@ public partial class MainWindow : Window
                 _session = session;
                 session.AgvRead += a => Dispatcher.InvokeAsync(() => ShowAgv(a));
                 // 지우기 전(장치는 아직 그대로) 대상 확인: 화면 스레드에서 묻고 답을 기다림
-                session.ConfirmTarget = agv => Dispatcher.Invoke(() => ConfirmTarget(agv, image));
-                return session.Run(ct);
+                session.ConfirmTarget = agv =>
+                {
+                    // 기다리는 동안 다시 빌드했으면 읽어 둔 이전 내용을 쓰지 않음 (확인 창이 떠 있는 동안 바뀐 것까지)
+                    bool Changed() => fileChanged = image.ChangedOnDisk(stamp);
+                    return !Changed() && Dispatcher.Invoke(() => ConfirmTarget(agv, image)) && !Changed();
+                };
+                session.BeforeErase = () => marker = AppLog.BeginRun(port, image.Path, image.Crc32, session.CurrentBaud, session.Agv, fileTime);
+                UpdateResult done = session.Run(ct);
+                marker?.Dispose();
+                return done;
             });
             bool paramOk = true;
             AgvIdentity? device = r.Agv;
             string paramNote = "", paramLog = "";
+            bool paramSkipped = false;      // 대상 TYPE이 달라 적용하지 않음: 소리로도 알림
             if (preset != null)
             {
                 foreach (StepItem s in _steps) s.Complete();
                 SetState(IcoSync, "업데이트 완료, 파라미터 적용 중", "전원 끄지 말 것, 케이블 빼지 말 것", null);
                 SetStartNote($"파라미터 {preset.Values.Count}개 적용 중");
                 (paramOk, AgvIdentity? edited, paramNote, paramLog) = await ApplyPreset(_session!.Parameters(), preset);
-                SetStartNote(paramOk ? $"파라미터 {preset.Values.Count}개 적용 완료" : "");
+                SetStartNote(paramOk && !paramLog.StartsWith(Csv.ParamsSkipped, StringComparison.Ordinal) ? $"파라미터 {preset.Values.Count}개 적용 완료" : "");
+                paramSkipped = paramLog.StartsWith(Csv.ParamsSkipped, StringComparison.Ordinal) && edited is not { Initial: true };
                 device = edited ?? device;
             }
             _settings.Set("LastResult", $"{(paramOk ? "ok" : "fail")}|{r.Elapsed.TotalSeconds:0.0}|{DateTime.Now:MM-dd HH:mm}");
             string sectors = r.ErasedSectors is { Count: > 0 } es ? $"{(rewrite ? "rewrite, " : "")}erased {string.Join("", es)}" : "unchanged";
             AddResult(AppLog.History(port, image.Path, image.Crc32, paramOk ? "ok" : "fail", r.Elapsed.TotalSeconds, Waited(), r.Baud,
-                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramLog.Length > 0 ? $"; {(paramOk ? "" : "params failed: ")}{paramLog}" : ""), device, fileTime));
+                (r.BaudFellBack ? $"fallback from {r.RequestedBaud}; " : "") + sectors + (paramLog.Length > 0 ? $"; {(paramOk ? "" : Csv.ParamsFailed)}{paramLog}" : ""), device, fileTime));
             string fell = r.BaudFellBack
                 ? $"\n{r.RequestedBaud:N0} bps 실패, {r.Baud:N0} bps로 진행"
                 : "";
@@ -901,16 +966,20 @@ public partial class MainWindow : Window
                     (r.Unchanged ? "\n다시 쓰기: 장치 › 펌웨어 처음부터 다시 쓰기(Ctrl+F5)" : ""));
                 M1.Text = $"{r.Elapsed.TotalSeconds:0.0}초";
                 _lastOk = true;
-                _chainCount = auto ? _chainCount + 1 : 1;
+                if (device is not { Initial: false } a || _chainSeen.Add((a.Type, a.Id))) _chainCount++;
                 _prevDone = agv;
                 _prevParams = paramNote;
-                Notify(ok: true);
+                Notify(ok: !paramSkipped);
                 chainNext = _autoNext;
             }
         }
         catch (OperationCanceledException)
         {
-            if (auto && _session is not { Stage: > UpdateStage.WaitDevice })
+            if (fileChanged)
+            {
+                AddLog(LogLevel.Warn, "펌웨어 파일 변경됨, 지우기 전에 중단");
+            }
+            else if (auto && _session is not { Stage: > UpdateStage.WaitDevice })
             {
                 // 연속 작업은 다음 장치를 제한 없이 기다리므로 여기서 멈추는 것이 정상 종료: 취소 기록을 남기지 않음
                 AddLog(LogLevel.Info, "다음 장치 대기 종료");
@@ -920,7 +989,7 @@ public partial class MainWindow : Window
             {
                 bool touched = _session?.FlashTouched == true;
                 AddLog(LogLevel.Warn, _closeAfterRun ? "창 닫기로 중단" : "사용자 취소");
-                AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0, touched ? AppLog.FlashErased : "", _session?.Agv, fileTime));
+                AddResult(AppLog.History(port, image.Path, image.Crc32, "cancel", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0, touched ? Csv.FlashErased : "", _session?.Agv, fileTime));
                 ShowResult(false, touched ? "취소됨, 장치에 펌웨어 없음" : "취소됨, 장치 변경 없음", touched
                     ? "다시 시도 (F5)"
                     : "");
@@ -935,20 +1004,19 @@ public partial class MainWindow : Window
                 _romStepwise = true;
                 AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송");
             }
-            // 다음 장치 자동 대기 중 시간 초과 · 변환기 분리: 실패가 아니라 대기 종료
-            // 응답이 있었던 경우(부트 모드 아님 등)는 숨기지 않고 실패로 알림
-            bool waitingTimeout = auto && ex is LinkException { NoResponse: true } or IOException && _session?.Stage == UpdateStage.WaitDevice && !touched;
-            AddLog(waitingTimeout ? LogLevel.Info : LogLevel.Error, ex is LinkException { Detail: string d } ? $"{ex.Message} ({d})" : ex.Message);
-            if (waitingTimeout)
+            // 다음 장치 대기 중 변환기 분리(또는 막 빠져 열리지 않음): 실패가 아니라 멈춤. 응답이 있었던 경우(부트 모드 아님 등)는 숨기지 않고 실패로 알림
+            bool lostPort = auto && ex is IOException && (!opened || _session?.Stage == UpdateStage.WaitDevice);
+            AddLog(lostPort ? LogLevel.Warn : LogLevel.Error, ex is LinkException { Detail: string d } ? $"{ex.Message} ({d})" : ex.Message);
+            if (lostPort)
             {
-                ShowWaitEnded();
+                PauseChain(port);
             }
             else
             {
                 ShowLinkFailure(ex, opened);
                 var (what, fix) = Explain(ex, port, opened, touched);
                 AddResult(AppLog.History(port, image.Path, image.Crc32, "fail", WorkSeconds(), Waited(), _session?.CurrentBaud ?? 0,
-                               $"{(touched ? AppLog.FlashErased + "; " : "")}{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
+                               $"{(touched ? Csv.FlashErased + "; " : "")}{_session?.Stage}: {ex.Message}", _session?.Agv, fileTime));
                 _settings.Set("LastResult", $"fail|0|{DateTime.Now:MM-dd HH:mm}");
                 string stage = _session != null ? StageName(_session.Stage) : "포트 열기";
                 ShowResult(false, touched ? $"{stage} 실패, 장치에 펌웨어 없음" : $"{stage} 실패, 장치 변경 없음", $"{what}\n{fix}");
@@ -959,8 +1027,10 @@ public partial class MainWindow : Window
         }
         finally
         {
+            marker?.Dispose();
             await CloseLink(link);
             _running = false;
+            if (!chainNext) KeepAwake(false);
             _cts?.Dispose();
             _cts = null;
             _settings.Save();
@@ -983,8 +1053,42 @@ public partial class MainWindow : Window
             _ = Dispatcher.BeginInvoke(Close);
             return;
         }
+        if (fileChanged)
+        {
+            uint before = image.Crc32;
+            if (LoadImage(image.Path, quiet: false))
+                ShowNotice("펌웨어 파일 변경됨, 장치 변경 없음", $"{Path.GetFileName(image.Path)}\nCRC32 0x{before:X8} → 0x{_image!.Crc32:X8}",
+                    "변경된 파일 확인, 장치 전원 껐다 켜고 다시 시작(F5)");
+            Notify(ok: false);
+            return;
+        }
         if (chainNext) await WaitNextDevice();
     }
+
+    /// <summary>연속 작업이 시작 전 문제로 멈춤: 이유는 이미 화면에 있음. 기사가 장치를 보고 있어도 알게 소리로</summary>
+    private void ChainStopped(string why)
+    {
+        AddLog(LogLevel.Warn, $"연속 작업 정지: {why}");
+        Notify(ok: false);
+    }
+
+    /// <summary>연속 작업 중 USB 변환기 분리: 소리와 이유를 알리고, 다시 연결하면 RefreshPortsAsync가 이어서 시작</summary>
+    private void PauseChain(string port)
+    {
+        ShowWaitEnded();
+        _resumePort = port;
+        SetState(IcoWarn, "연속 작업 정지, USB 변환기 분리됨",
+            $"{(port.Length > 0 ? port + " " : "")}변환기 다시 연결 시 다음 장치 대기 재개, Esc로 정지" +
+            (_prevDone.Length > 0 ? $"\n직전 장치 성공: {_prevDone}{(_prevParams.Length > 0 ? "\n" + _prevParams : "")}" : ""),
+            "SystemFillColorCautionBrush");
+        ChainStopped("USB 변환기 분리됨");
+    }
+
+    /// <summary>작업 중(다음 장치 대기 포함) PC가 절전으로 들어가지 않게. 화면은 꺼질 수 있음</summary>
+    private static void KeepAwake(bool on) => SetThreadExecutionState(on ? 0x80000001 : 0x80000000);    // ES_CONTINUOUS, ES_SYSTEM_REQUIRED
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint flags);
 
     /// <summary>
     /// 지우기 직전 확인 (작업 스레드가 기다림). 이 펌웨어 파일로 성공했던 AGV TYPE과 다르거나 EEPROM 값을 믿을 수 없으면 물음. 초기 보드는 묻지 않음.
@@ -1083,13 +1187,23 @@ public partial class MainWindow : Window
             {
                 SetButton($"{i}초 뒤 다음 장치 (Esc로 정지)");
                 await Task.Delay(1000);
-                if (_running || _countdownStop || _idleGen != mark || !_autoNext || _image == null) return;
+                if (_running || _countdownStop || !_autoNext || _image == null) return;
+                if (_lostPort != null && SelectedPort == null)
+                {
+                    PauseChain(_lostPort);
+                    return;
+                }
+                if (_idleGen != mark) return;
             }
         }
         finally
         {
             _countdown = false;
-            if (!_running) SetIdleControls();
+            if (!_running)
+            {
+                KeepAwake(false);
+                SetIdleControls();
+            }
         }
         StartUpdate(auto: true, _rewrite);
     }
@@ -1181,6 +1295,7 @@ public partial class MainWindow : Window
         SetDeviceLink(DeviceLink.None);
         _lastFailed = false;
         _lastOk = false;
+        _resumePort = null;
         SetIdleControls();
         foreach (StepItem s in _steps) s.Reset();
         _stepsShown = false;
@@ -1208,6 +1323,7 @@ public partial class MainWindow : Window
         UpdateMetricsIdleSide();
         FilePath.Text = _image == null ? "" : FilePath.Text;
         UpdateStatusBar();
+        ShowInterrupted();
         // 지우는 중 변환기 분리 안내는 포트가 다시 잡혀 화면이 바뀌어도 끝까지 보여 줌
         if (_holdTimer?.IsEnabled == true) OnHoldTick(null, EventArgs.Empty);
     }
@@ -1272,7 +1388,7 @@ public partial class MainWindow : Window
         {
             StartButton.IsEnabled = ready;
             // 성공 뒤에는 '다음 장치'임을 분명히 (케이블을 그대로 둔 채 같은 장치를 다시 하지 않게)
-            SetButton(_lastFailed ? "다시 시도 (F5)" : _lastOk ? "다음 장치 업데이트 (F5)" : "업데이트 시작 (F5)");
+            SetButton(_lastFailed ? "다시 시도 (F5)" : _resumePort != null ? "다음 장치 대기 (F5)" : _lastOk ? "다음 장치 업데이트 (F5)" : "업데이트 시작 (F5)");
         }
         RecentList.IsEnabled = FolderPanel.IsEnabled = FolderButton.IsEnabled = true;
         ConnectionPanel.IsEnabled = true;
@@ -1406,18 +1522,23 @@ public partial class MainWindow : Window
     /// <summary>메인 결과 기록에 한 줄 추가. 앞 결과와 펌웨어(CRC32)가 다르면 구분선 먼저</summary>
     private void AddResult(ResultEntry r, bool scroll = true)
     {
-        if (_lastResult != null && _lastResult.FirmwareKey != r.FirmwareKey)
+        if (_lastResult != null && !r.ParamsOnly && _lastResult.FirmwareKey != r.FirmwareKey)
             _results.Add(new ResultRow(null, $"펌웨어 변경: {r.FileText}"));
         var row = new ResultRow(r, null);
         _results.Add(row);
-        _lastResult = r;
+        if (!r.ParamsOnly) _lastResult = r;
         while (_results.Count > 400) _results.RemoveAt(0);
         // 끝 따라가기: 사용자가 위로 올려 읽는 중이면 따라가지 않음
         if (scroll && _followResults) LogList.ScrollIntoView(row);
         if (scroll) RefreshDoneList();
         LogEmpty.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (scroll && AppLog.HistoryPending > 0)
-            ShowNotice2($"결과 {AppLog.HistoryPending}건 저장 실패, 엑셀에서 연 history.csv 닫기");
+        if (scroll && AppLog.HistoryPending > 0) ShowHistoryBlocked();
+    }
+
+    private void ShowHistoryBlocked()
+    {
+        int n = AppLog.HistoryPending;
+        ShowNotice2(n > 0 ? $"결과 {n}건 저장 대기, 엑셀에서 연 history.csv 닫기" : "대기 중이던 결과 저장 완료");
     }
 
     /// <summary>
@@ -1619,7 +1740,7 @@ public partial class MainWindow : Window
             foreach (ResultRow row in LogList.SelectedItems.OfType<ResultRow>().OrderBy(r => _results.IndexOf(r)))
             {
                 if (row.Entry is ResultEntry r)
-                    sb.AppendLine($"{r.TimeText}\t{r.ResultText}\t{r.AgvText}\t{r.FileText}\t0x{r.Crc:X8}{(r.ParamText is string pt ? "\t" + pt : "")}");
+                    sb.AppendLine($"{r.TimeText}\t{r.ResultText}\t{r.AgvText}\t{r.FileText}\t{(r.ParamsOnly ? "" : $"0x{r.Crc:X8}")}{(r.ParamText is string pt ? "\t" + pt : "")}");
                 else
                     sb.AppendLine(row.SeparatorText);
             }
@@ -1700,6 +1821,7 @@ public partial class MainWindow : Window
     /// <summary>EEPROM에서 읽은 AGV TYPE·ID 표시. 체크섬 불일치 · 범위 밖 값은 주의 색, 초기 보드는 기본색</summary>
     private void ShowAgv(AgvIdentity a)
     {
+        if (a is { ChecksumOk: true, InRange: true }) _settings.Set("ParamType", a.Type);     // 자동 적용할 값을 처음 정할 때의 대상 TYPE
         AgvText.Text = a.Initial ? "초기 보드" : $"TYPE {a.Type} · ID {a.Id}";
         AgvText.ToolTip = a.Text;
         if (!a.Initial && (!a.ChecksumOk || !a.InRange))
@@ -1732,6 +1854,13 @@ public partial class MainWindow : Window
             _cts?.Cancel();
             StartButton.IsEnabled = false;
             SetButton("중단 중… 완료 후 창 닫힘");
+            return;
+        }
+        // 못 쓴 결과는 옆 파일에 있어 다음 실행 때 합쳐짐. 그것도 안 됐을 때만 물음
+        if (!AppLog.FlushForExit() && !App.IsSessionEnding
+            && ConfirmDialog.Show(this, "결과 저장 실패", $"결과 {AppLog.HistoryPending}건 저장 안 됨\n엑셀에서 연 history.csv 닫고 다시 닫기", "저장 안 하고 닫기", "돌아가기") is false)
+        {
+            e.Cancel = true;
             return;
         }
         bool abort = _abortedClose;

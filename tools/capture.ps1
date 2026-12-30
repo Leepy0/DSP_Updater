@@ -147,7 +147,18 @@ Start-Sleep 2
 $p = Start-Process $Exe -PassThru
 WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Shot "48-estimate-average"
-$p.Kill()
+$p.Kill(); Start-Sleep 1
+# 펌웨어가 지워진 채 멈춘 AGV(15), 다른 파일만 쓴 같은 TYPE(16), 쓰는 도중 PC가 꺼진 작업(17)
+AddHistory 16 '15' '30.0'; AddHistory 15 '15' '9.0' 'flash erased; Program: timeout' 'fail'
+$crc = $base[3]; $base[3] = '0x12345678'; AddHistory 14 '16' '30.0'; $base[3] = $crc
+$c = $base.Clone(); $c[4] = 'fail'; $c[7] = 'flash erased; 작업 중 프로그램 종료됨'; $c[9] = '17'
+[IO.File]::WriteAllText("$set\logs\running-test.txt", ($c -join ','))
+$p = Start-Process $Exe -PassThru
+WaitApp $p
+[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Shot "66-interrupted"
+Write-Host "running left: $(Test-Path "$set\logs\running-test.txt") (False여야 함)"
+Key "^t"; Start-Sleep 2; Shot "67-table-erased"
+$p.Kill(); Start-Sleep 1
 Remove-Item Env:DSPU_DEMO
 Remove-Item Env:DSPU_DEMO_AGV -ErrorAction SilentlyContinue
 
@@ -208,6 +219,19 @@ Write-Host "saved WinW: $((Get-Content "$set\settings.json" -Raw -Encoding utf8 
 StartDone 'Dark'
 ClickEl (Find "작업 완료 리스트" $win); Start-Sleep 1; Shot "65-done-list-dark"
 $p.Kill(); Start-Sleep 2
+# 엑셀처럼 history.csv를 잡은 채 업데이트하고 끝내기: 결과가 화면에 남고, 다음 실행 때 합쳐짐
+$lock = [IO.File]::Open($csv, 'Open', 'ReadWrite', 'Read')
+StartDone 'Light'
+Key "{F5}"
+for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { break } }
+Shot "68-history-locked"
+[W]::Close($p.MainWindowHandle); Start-Sleep 3
+Write-Host "closed: $($p.HasExited), pending files: $(@(Get-ChildItem "$set\logs\history-pending-*").Count) (True, 1이어야 함)"
+if (-not $p.HasExited) { $p.Kill() }
+$lock.Dispose()
+$n1 = @(Get-Content $csv).Count
+StartDone 'Light'; $p.Kill(); Start-Sleep 1
+Write-Host "merged: $(@(Get-Content $csv).Count - $n1), pending files: $(@(Get-ChildItem "$set\logs\history-pending-*").Count) (1, 0이어야 함)"
 Remove-Item Env:DSPU_DEMO, Env:DSPU_DEMO_AGV
 SetRes $old.Width $old.Height
 
@@ -228,7 +252,9 @@ $p.Kill(); Start-Sleep 2
 # 미리 정한 값: 정하는 창 → 시작 전 화면 → 업데이트가 끝나면 자동 저장
 StartDemo '0'
 ClickEl (Find "적용할 값 설정" $win); WaitName "DRS 새 값" 20 | Out-Null; Start-Sleep 1
-SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"; Shot "38-preset-edit"
+SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"
+$e = Find "대상 TYPE" $AE::RootElement; if ($e) { $e.SetFocus(); Start-Sleep -Milliseconds 400; Key "^a"; Key "181" }
+Shot "38-preset-edit"
 ClickEl (Find "저장 (3개)" $AE::RootElement); Start-Sleep 1; Shot "43-preset-ready"
 $preset = (Get-Content "$set\settings.json" -Raw -Encoding utf8 | ConvertFrom-Json).ParamPreset
 Key "{F5}"; WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-Null; Start-Sleep 1; Shot "39-preset-applied"
@@ -238,6 +264,20 @@ WaitName "다음 장치 대기 (2번째)" 120 | Out-Null; Start-Sleep 4; Shot "4
 WaitName "전원 끄지 말 것, 케이블 빼지 말 것" 30 | Out-Null; Shot "50-chain-next-running"
 WaitName "다음 장치 대기 (3번째)" 120 | Out-Null; Key "{ESC}"; Start-Sleep 1; Shot "51-chain-wait-ended"
 $p.Kill(); Start-Sleep 2
+# 자동 적용 대상이 아닌 TYPE, 초기 보드: 펌웨어만 쓰고 성공
+foreach ($t in @('143:5', '69-preset-other-type'), @('65535:65535', '70-preset-initial-board')) {
+  $env:DSPU_DEMO_AGV = $t[0]
+  @{ LastFile = $out2; Recent = $out2; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ParamAfter = '1'; ParamPreset = $preset; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+    ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
+  $p = Start-Process $Exe -PassThru
+  WaitApp $p
+  [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+  Key "{F5}"; Start-Sleep 3
+  if ($t[0] -eq '143:5') { $b = Find "이 장치에 쓰기" $AE::RootElement; for ($i = 0; $i -lt 10 -and -not $b; $i++) { Start-Sleep 1; $b = Find "이 장치에 쓰기" $AE::RootElement }; if ($b) { ClickEl $b } }
+  WaitName "완료, 케이블 빼고 전원 다시 켜기" 120 | Out-Null; Start-Sleep 1; Shot $t[1]
+  $p.Kill(); Start-Sleep 2
+}
+Remove-Item Env:DSPU_DEMO_AGV
 Remove-Item Env:DSPU_DEMO
 SetRes $old.Width $old.Height
 
