@@ -79,20 +79,10 @@ WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "18-demo-port"
-# 처음 쓰는 펌웨어 파일: 지우기 전에 장치 TYPE·ID 확인 창이 뜸 → 캡처 후 '이 장치에 쓰기'
-function ConfirmFirstUse([string]$shot) {
-  $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "이 장치에 쓰기")
-  for ($i = 0; $i -lt 60; $i++) {
-    $e = $AE::RootElement.FindFirst($TS::Descendants, $c)
-    if ($e) { if ($shot) { Shot $shot }; ClickEl $e; Write-Host "first-use confirmed"; return }
-    Start-Sleep -Milliseconds 500
-  }
-  Write-Host "first-use dialog not shown"
-}
 $doneCond = New-Object System.Windows.Automation.OrCondition(
   (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "다음 장치 업데이트 (F5)")),
   (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "다시 시도 (F5)")))
-Key "{F5}"; ConfirmFirstUse "27-first-use-confirm"; Start-Sleep 2; Shot "19-demo-running"
+Key "{F5}"; Start-Sleep 2; Shot "19-demo-running"
 for ($i = 0; $i -lt 90; $i++) { if ($win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done after $i s"; break }; Start-Sleep 1 }
 Start-Sleep 2
 Shot "20-demo-done-agv"
@@ -111,7 +101,7 @@ Start-Sleep 2
 $out2 = Join-Path (Split-Path $Out) "app_2808_v2.out"
 python tools/make_sample_out.py $out2 1
 (Get-Item $out2).LastWriteTime = (Get-Date).AddMinutes(-5)
-@{ LastFile = $out2; Recent = "$out2|$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ConfirmFirstUse = '0'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+@{ LastFile = $out2; Recent = "$out2|$Out"; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
 $env:DSPU_DEMO_AGV = '83:12'
 $p = Start-Process $Exe -PassThru
@@ -119,7 +109,7 @@ WaitApp $p
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
 $win = $AE::FromHandle($p.MainWindowHandle)
 Shot "23-restart-history"
-# '처음 쓰는 펌웨어면 먼저 확인'을 끈 상태: 처음 쓰는 파일이어도 확인 창 없이 끝나야 함
+# 처음 쓰는 파일이어도 확인 창 없이 끝나야 함
 Key "{F5}"
 for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ($i -gt 5 -and $win.FindFirst($TS::Descendants, $doneCond)) { Write-Host "done2 after $i s"; break } }
 Start-Sleep 2
@@ -193,7 +183,7 @@ $old = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 
 # 작업 완료 리스트: 좁은 화면(왼쪽 칸 접힘) → 닫으면 원래대로 → 넓은 화면, 열어 둔 채 업데이트하면 새 AGV가 추가됨
 function StartDone([string]$theme) {
-  @{ LastFile = $out2; Recent = "$out2|$Out"; Theme = $theme; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ConfirmFirstUse = '0'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+  @{ LastFile = $out2; Recent = "$out2|$Out"; Theme = $theme; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
     ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
   $script:p = Start-Process $Exe -PassThru
   WaitApp $script:p
@@ -294,7 +284,7 @@ $p.Kill(); Start-Sleep 2
 $env:DSPU_DEMO = '1'
 $re = Join-Path (Split-Path $Out) "rebuilt.out"
 python tools/make_sample_out.py $re 2
-@{ LastFile = $re; Recent = $re; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; ConfirmFirstUse = '0'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
+@{ LastFile = $re; Recent = $re; Theme = 'Light'; UpdateAuto = '0'; Baud = '460800'; Port = 'DEMO'; WinW = '1000'; WinH = '720'; WinX = '0'; WinY = '0' } |
   ConvertTo-Json | Set-Content "$set\settings.json" -Encoding utf8
 $p = Start-Process $Exe -PassThru
 WaitApp $p

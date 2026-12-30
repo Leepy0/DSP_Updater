@@ -116,8 +116,6 @@
                         <MenuItem x:Name="ThemeLight" Header="밝게(_L)" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />
                         <MenuItem x:Name="ThemeDark" Header="어둡게(_D)" IsCheckable="True" Click="OnThemeMenu" Tag="Dark" />
                     </MenuItem>
-                    <MenuItem x:Name="ConfirmFirstMenu" Header="처음 쓰는 펌웨어면 먼저 확인(_W)" IsCheckable="True" Click="OnConfirmFirstMenu"
-                              ToolTip="성공한 기록이 없는 펌웨어 파일이면 장치에 쓰기 전에 확인 창 표시&#10;꺼도 TYPE이 다르거나 EEPROM 값이 이상하면 확인&#10;TYPE, ID가 모두 없는 초기 보드는 확인 안 함" />
                     <Separator />
                     <MenuItem x:Name="AdvancedMenu" Header="고급 설정(_A)…" Click="OnAdvanced" />
                 </MenuItem>

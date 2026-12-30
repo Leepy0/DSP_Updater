@@ -76,7 +76,7 @@ public partial class MainWindow : Window
     private int? _waitSeconds = 60;    // null: 제한 없이 기다림 (연속 작업)
     private bool _stepsShown;
     private bool _compact;
-    private readonly HashSet<string> _firstUseOk = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _unknownOk = new(StringComparer.OrdinalIgnoreCase);
     private DispatcherTimer? _holdTimer;
     private DateTime _holdUntil;
     private (string Title, string What) _holdInfo;
@@ -90,7 +90,6 @@ public partial class MainWindow : Window
     private double _oscMHz;
     private bool _eraseAll;
     private bool _autoNext;
-    private bool _confirmFirst = true;  // 이 펌웨어로 성공한 기록이 없는 장치면 쓰기 전에 확인 창
     private bool _paramAfter;       // 업데이트가 성공하면 같은 연결로 미리 정한 파라미터 값 넣기
 
     public MainWindow()
@@ -120,7 +119,6 @@ public partial class MainWindow : Window
         if (!double.IsFinite(_oscMHz) || _oscMHz < 5 || _oscMHz > 35) _oscMHz = 20;
         _eraseAll = _settings.GetBool("EraseAll", true);
         _autoNext = _settings.GetBool("AutoNext", false);
-        _confirmFirst = _settings.GetBool("ConfirmFirstUse", true);
         _preset = ParamPreset.Parse(_settings.Get("ParamPreset", ""));
         _paramAfter = _settings.GetBool("ParamAfter", false) && _preset.Values.Count > 0;
         ApplyTheme(_settings.Get("Theme", "System"));
@@ -559,13 +557,6 @@ public partial class MainWindow : Window
         SyncMenus();
     }
 
-    private void OnConfirmFirstMenu(object sender, RoutedEventArgs e)
-    {
-        _confirmFirst = ConfirmFirstMenu.IsChecked;
-        _settings.Set("ConfirmFirstUse", _confirmFirst);
-        _settings.Save();
-    }
-
     private void OnThemeMenu(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string t }) return;
@@ -590,7 +581,6 @@ public partial class MainWindow : Window
         Baud460.IsChecked = _baud == 460800;
         Baud625.IsChecked = _baud == 625000;
         BaudMenu.IsEnabled = AdvancedMenu.IsEnabled = FolderMenu.IsEnabled = !_running;
-        ConfirmFirstMenu.IsChecked = _confirmFirst;
         ChainRadio.IsChecked = _autoNext;
         SingleRadio.IsChecked = !_autoNext;
         ParamAfterCheck.IsChecked = _paramAfter;
@@ -1000,37 +990,19 @@ public partial class MainWindow : Window
         string? reason = AgvCheck.Reason(agv, known);
         if (reason == null)
         {
-            if (AgvCheck.AskFirstUse(agv, known, _confirmFirst)) return ConfirmFirstUse(agv, image);
             if (agv is { Initial: true }) AddLog(LogLevel.Info, "대상 확인 생략: 초기 보드");
-            else if (known.Length == 0) AddLog(LogLevel.Info, $"대상 확인 생략: 처음 쓰는 펌웨어 파일 ({AgvSummary(agv)}), 설정에서 끔");
             return true;
         }
+        // 성공 기록도 TYPE도 없으면 비교할 것이 없으므로, 같은 파일은 프로그램을 켜 둔 동안 한 번만 물음
+        string? once = agv == null && known.Length == 0 ? $"{image.Path}|{image.Crc32:X8}" : null;
+        if (once != null && _unknownOk.Contains(once)) return true;
         AddLog(LogLevel.Warn, $"대상 확인: {reason}");
         Notify(ok: false);
         bool go = ConfirmDialog.Show(this, "이 장치에 쓸지 확인",
             $"{reason}\n파일: {Path.GetFileName(image.Path)}\n\n중단하면 장치 변경 없음",
             "이 장치에 쓰기", "중단");
         AddLog(go ? LogLevel.Warn : LogLevel.Info, go ? "대상 확인: 사용자가 쓰기 선택" : "대상 확인: 중단");
-        return go;
-    }
-
-    /// <summary>
-    /// 이 펌웨어 파일(경로)로 성공한 기록이 없을 때: 장치 TYPE에 맞는 펌웨어인지 한 번 확인 (같은 파일 · TYPE은 프로그램을 켜 둔 동안 다시 묻지 않음).
-    /// 성공하면 기록에 남아 다음부터는 TYPE이 다를 때만 물음
-    /// </summary>
-    private bool ConfirmFirstUse(AgvIdentity? agv, FirmwareImage image)
-    {
-        string dev = agv is { ChecksumOk: true } a ? $"TYPE {a.Type} · ID {a.Id}" : "TYPE, ID 모름";
-        string key = $"{image.Path}|{image.Crc32:X8}|{dev}";
-        if (_firstUseOk.Contains(key)) return true;
-        AddLog(LogLevel.Warn, $"대상 확인: 처음 쓰는 펌웨어 파일 ({dev})");
-        Notify(ok: false);
-        bool go = ConfirmDialog.Show(this, "처음 쓰는 펌웨어 파일",
-            $"장치: {dev}\n파일: {Path.GetFileName(image.Path)} (CRC32 0x{image.Crc32:X8})\n폴더: {Path.GetDirectoryName(image.Path)}\n\n" +
-            "이 장치용 펌웨어가 맞는지 확인\n중단하면 장치 변경 없음",
-            "이 장치에 쓰기", "중단");
-        AddLog(go ? LogLevel.Warn : LogLevel.Info, go ? "대상 확인: 사용자가 쓰기 선택 (처음 쓰는 파일)" : "대상 확인: 중단");
-        if (go) _firstUseOk.Add(key);
+        if (go && once != null) _unknownOk.Add(once);
         return go;
     }
 

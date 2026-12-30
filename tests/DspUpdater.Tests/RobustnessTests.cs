@@ -124,6 +124,7 @@ public class TargetCheckTests
     public void Reason_Rules()
     {
         var ok = new AgvIdentity(181, 3, ChecksumOk: true, Blank: false);
+        // 처음 쓰는 펌웨어 파일이라는 이유만으로는 묻지 않음
         Assert.Null(AgvCheck.Reason(ok, []));
         Assert.Null(AgvCheck.Reason(ok, [181, 83]));
         Assert.Contains("TYPE 83", AgvCheck.Reason(ok, [83]));
@@ -135,20 +136,9 @@ public class TargetCheckTests
         Assert.NotNull(AgvCheck.Reason(new AgvIdentity(181, -1, true, false), [181]));
         Assert.Contains("체크섬", AgvCheck.Reason(ok with { ChecksumOk = false }, []));
         Assert.Contains("범위", AgvCheck.Reason(new AgvIdentity(5000, 3, true, false), []));
-        Assert.Null(AgvCheck.Reason(null, []));
+        // 성공 기록이 없어도 장치를 알 수 없으면 물음
+        Assert.Equal("장치 TYPE 확인 불가", AgvCheck.Reason(null, []));
         Assert.Contains("확인 불가", AgvCheck.Reason(null, [181]));
-    }
-
-    [Fact]
-    public void AskFirstUse_Rules()
-    {
-        var ok = new AgvIdentity(181, 3, ChecksumOk: true, Blank: false);
-        Assert.True(AgvCheck.AskFirstUse(ok, [], ask: true));
-        Assert.False(AgvCheck.AskFirstUse(ok, [], ask: false));
-        Assert.False(AgvCheck.AskFirstUse(ok, [181], ask: true));
-        Assert.False(AgvCheck.AskFirstUse(new AgvIdentity(-1, -1, false, true), [], ask: true));
-        // 꺼도 장치를 알 수 없으면 물음
-        Assert.True(AgvCheck.AskFirstUse(null, [], ask: false));
     }
 }
 

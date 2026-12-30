@@ -44,7 +44,7 @@ public static class AgvCheck
     {
         string known = string.Join(", ", knownTypes.OrderBy(t => t));
         if (agv == null)
-            return knownTypes.Count > 0 ? $"장치 TYPE 확인 불가, 이 펌웨어는 TYPE {known}에 쓰던 파일" : null;
+            return "장치 TYPE 확인 불가" + (knownTypes.Count > 0 ? $", 이 펌웨어는 TYPE {known}에 쓰던 파일" : "");
         if (agv.Initial) return null;
         if (!agv.ChecksumOk) return $"장치 EEPROM 체크섬 불일치 (읽은 값 TYPE {agv.Type} · ID {agv.Id})";
         if (!agv.InRange) return $"장치 EEPROM 값이 범위 밖 (TYPE {agv.Type} · ID {agv.Id})";
@@ -52,12 +52,4 @@ public static class AgvCheck
             return $"장치는 TYPE {agv.Type} · ID {agv.Id}, 이 펌웨어는 TYPE {known}에 쓰던 파일";
         return null;
     }
-
-    /// <summary>
-    /// Reason이 null일 때: 이 펌웨어로 성공한 기록이 없는 장치에 쓰기 전에 물을지.
-    /// 옵션을 꺼도 TYPE · ID를 읽지 못했으면 물음. 초기 보드는 옵션을 켜도 묻지 않음
-    /// </summary>
-    /// <param name="ask">설정 '처음 쓰는 펌웨어면 먼저 확인'</param>
-    public static bool AskFirstUse(AgvIdentity? agv, IReadOnlyCollection<int> knownTypes, bool ask) =>
-        knownTypes.Count == 0 && (agv == null || (ask && !agv.Initial));
 }
