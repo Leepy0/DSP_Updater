@@ -78,7 +78,7 @@ public partial class MainWindow
             catch (Exception ex)
             {
                 App.WriteErrorLog(ex);
-                MessageBox.Show($"프로그램을 다시 시작하지 못함, 직접 다시 켜기\n\n{ex.Message}", "DSP Updater", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show($"프로그램 다시 시작 실패, 직접 실행 필요\n\n{ex.Message}", "DSP Updater", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         };
     }
@@ -133,7 +133,7 @@ public partial class MainWindow
             UpdState.Available when _updFail != null => "프로그램 업데이트 실패",
             UpdState.Available when _updRelease != null => $"새 버전 {_updRelease.Version.ToString(3)}",
             UpdState.Downloading => $"업데이트 받는 중 {_updProgress:0}%",
-            UpdState.Ready when _updPending != null => $"닫을 때 {_updPending.Version.ToString(3)} 적용",
+            UpdState.Ready when _updPending != null => $"종료 시 {_updPending.Version.ToString(3)} 적용",
             _ => null,
         };
         UpdateChip.Visibility = text != null ? Visibility.Visible : Visibility.Collapsed;
@@ -164,7 +164,7 @@ public partial class MainWindow
         if (_updState == UpdState.Downloading) return;
         if (!Updater.CanWriteExeDir())
         {
-            FailUpdate($"프로그램 폴더에 쓸 수 없음 ({Path.GetDirectoryName(Updater.ExePath)})\n'파일로 저장'으로 받아 직접 교체");
+            FailUpdate($"프로그램 폴더 쓰기 불가 ({Path.GetDirectoryName(Updater.ExePath)})\n'파일로 저장'으로 받아 직접 교체");
             return;
         }
         _updFail = null;
@@ -184,7 +184,7 @@ public partial class MainWindow
             Updater.SavePending(_settings.Values, _updPending);
             _settings.Save();
             _updState = UpdState.Ready;
-            AddLog(LogLevel.Info, $"프로그램 {r.Version.ToString(3)} 버전 받음");
+            AddLog(LogLevel.Info, $"프로그램 {r.Version.ToString(3)} 버전 받기 완료");
         }
         catch (OperationCanceledException)
         {
@@ -240,12 +240,12 @@ public partial class MainWindow
     private void RestartToUpdate()
     {
         if (_updPending == null || App.IsSessionEnding) return;
-        string? blocker = RestartBlocker() ?? (Updater.OtherInstanceRunning() ? "DSP Updater 창이 하나 더 열려 있음" : null);
+        string? blocker = RestartBlocker() ?? (Updater.OtherInstanceRunning() ? "다른 DSP Updater 창 실행 중" : null);
         if (blocker != null)
         {
-            _updFail = $"{blocker}, 아직 다시 시작하지 않음\n끝난 뒤 '다시 시작해 적용' 누르기, 그냥 닫아도 적용됨";
-            AddLog(LogLevel.Info, $"프로그램 다시 시작 미룸: {blocker}");
-            ShowToast($"새 버전 받음, 다시 시작 미룸: {blocker}");
+            _updFail = $"{blocker}, 다시 시작 보류\n완료 후 '다시 시작해 적용' 클릭, 프로그램 종료 시에도 적용";
+            AddLog(LogLevel.Info, $"프로그램 다시 시작 보류: {blocker}");
+            ShowToast($"새 버전 받기 완료, 다시 시작 보류: {blocker}");
             RefreshUpdateUi();
             return;
         }
@@ -411,7 +411,7 @@ public partial class MainWindow
                 row.Children.Add(Btn("파일로 저장…", SaveLatestToFile));
             row.Children.Add(Btn("릴리스 페이지", () => Updater.OpenPage(Updater.ReleasesPage)));
             if (_updState is UpdState.Available or UpdState.Downloading && Updater.CanSelfUpdate)
-                root.Children.Add(Caption("받은 뒤 프로그램 바로 다시 시작", 4, 0));
+                root.Children.Add(Caption("받은 후 프로그램 자동으로 다시 시작", 4, 0));
             root.Children.Add(row);
 
             var auto = new CheckBox { Content = "시작할 때 새 버전 확인", IsChecked = AutoCheck, Margin = new Thickness(0, 0, 0, 12) };
@@ -472,13 +472,13 @@ public partial class MainWindow
     private string AboutStatusText() =>
         _updChecking ? "확인 중…"
         : _updState == UpdState.Downloading ? $"받는 중 {_updProgress:0}%"
-        : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전 받음, 다시 시작하면 적용"
+        : _updState == UpdState.Ready && _updPending != null ? $"{_updPending.Version.ToString(3)} 버전 받기 완료, 다시 시작 시 적용"
         : _updState == UpdState.Available && _updRelease != null ? $"새 버전 {_updRelease.Version.ToString(3)} 있음"
         : _updError != null ? $"확인 실패: {_updError}"
         : _updCheckedAt != null ? $"최신 버전 ({_updCheckedAt:MM-dd HH:mm} 확인)"
-        : !Updater.CanSelfUpdate ? "로컬 빌드는 자동 업데이트 안 됨"
+        : !Updater.CanSelfUpdate ? "로컬 빌드, 자동 업데이트 불가"
         : _settings.Get(LastCheckKey, "") is { Length: > 0 } last ? $"마지막 확인 {last}"
-        : "확인한 적 없음";
+        : "확인 기록 없음";
 
     /// <summary>'필수' 줄은 앞의 '필수' 글자만 색과 굵기로 구분하고, 나머지와 간격을 둠. 글자 크기는 모두 같음</summary>
     private static ScrollViewer NotesView(string notes)

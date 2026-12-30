@@ -227,7 +227,7 @@ ClickEl (Find "닫기" $AE::RootElement); Start-Sleep 2; Shot "37-parameters-don
 $p.Kill(); Start-Sleep 2
 # 미리 정한 값: 정하는 창 → 시작 전 화면 → 업데이트가 끝나면 자동 저장
 StartDemo '0'
-ClickEl (Find "적용할 값 정하기" $win); WaitName "DRS 새 값" 20 | Out-Null; Start-Sleep 1
+ClickEl (Find "적용할 값 설정" $win); WaitName "DRS 새 값" 20 | Out-Null; Start-Sleep 1
 SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"; Shot "38-preset-edit"
 ClickEl (Find "저장 (3개)" $AE::RootElement); Start-Sleep 1; Shot "43-preset-ready"
 $preset = (Get-Content "$set\settings.json" -Raw -Encoding utf8 | ConvertFrom-Json).ParamPreset

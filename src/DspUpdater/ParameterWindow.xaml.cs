@@ -57,7 +57,7 @@ public partial class ParameterWindow : Window
         _log = log;
         Title = "업데이트시 자동 적용할 값";
         DeviceText.Text = "업데이트시 자동 적용할 값";
-        NoteText.Text = (preset.NewApp ? "새 앱" : "레거시 앱") + " 기준 이름과 범위, AGV ID는 장치마다 달라 제외";
+        NoteText.Text = (preset.NewApp ? "새 앱" : "레거시 앱") + " 기준 이름과 범위, AGV ID 제외 (장치마다 다름)";
         BackupButton.Visibility = Visibility.Collapsed;
         UndoButton.Content = "모두 비우기";
         UndoButton.ToolTip = "모든 칸 비우기";
@@ -95,9 +95,9 @@ public partial class ParameterWindow : Window
         bool newApp = ParamTable.IsNewApp(_words);
         DeviceText.Text = Blank ? "EEPROM 비어 있음" : $"TYPE {agv.Type} · ID {agv.Id}";
         NoteText.Text = Blank
-            ? "앱을 한 번 부팅하면 기본값이 채워짐, 백업이 있으면 불러와서 저장 가능"
+            ? "앱 첫 부팅 시 기본값 저장, 백업 불러와서 저장도 가능"
             : (newApp ? "새 앱 기준 이름과 범위" : "레거시 앱 기준 이름과 범위")
-              + (agv.ChecksumOk ? "" : ", 체크섬 불일치: 저장하면 바로잡힘");
+              + (agv.ChecksumOk ? "" : ", 체크섬 불일치 (저장 시 자동 수정)");
         foreach (ParamRow r in _rows) r.PropertyChanged -= OnRowChanged;
         _rows = ParamTable.For(_words).Select(d => new ParamRow(d, (short)_words[d.Addr], Blank)).ToList();
         foreach (ParamRow r in _rows) r.PropertyChanged += OnRowChanged;
@@ -216,7 +216,7 @@ public partial class ParameterWindow : Window
             SaveButton.IsEnabled = bad.Count == 0;
             SaveButton.Content = $"저장 ({n}개)";
             StatusText.Text = bad.Count > 0 ? $"범위 밖 값: {string.Join(", ", bad.Take(6).Select(r => r.Name))}"
-                : "채운 칸만 적용, 빈 칸은 장치 값 그대로\n업데이트가 끝날 때마다 자동 저장, 연속 작업이면 모든 장치에 같은 값";
+                : "입력한 칸만 적용, 빈 칸은 장치 값 유지\n업데이트 완료 시 자동 저장, 연속 작업 시 모든 장치에 같은 값";
             StatusText.SetResourceReference(TextBlock.ForegroundProperty,
                 bad.Count > 0 ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
             return;
@@ -229,14 +229,14 @@ public partial class ParameterWindow : Window
         SaveButton.Content = n > 0 ? $"장치에 저장 ({n}개)" : "장치에 저장";
         if (message == null)
         {
-            if (!_session.CanWrite) message = "읽기 전용, 로더가 파라미터 쓰기를 지원하지 않음";
+            if (!_session.CanWrite) message = "읽기 전용, 파라미터 쓰기 미지원 로더";
             else if (bad.Count > 0 && (n > 0 || !Blank))
             {
                 string names = string.Join(", ", bad.Take(6).Select(r => r.Name)) + (bad.Count > 6 ? $" 외 {bad.Count - 6}개" : "");
-                message = $"범위 밖 값: {names}\n하나라도 범위 밖이면 앱이 부팅할 때 파라미터 전체를 기본값으로 초기화, 고쳐야 저장 가능";
+                message = $"범위 밖 값: {names}\n하나라도 범위 밖이면 앱 부팅 시 파라미터 전체를 기본값으로 초기화, 수정 후 저장 가능";
                 brush = "SystemFillColorCriticalBrush";
             }
-            else message = n > 0 ? "저장 전까지 장치 변경 없음" : "값을 고친 뒤 장치에 저장\n위아래 키로 1씩, Page Up과 Page Down으로 10씩, Enter로 다음 값";
+            else message = n > 0 ? "저장 전까지 장치 변경 없음" : "값 수정 후 장치에 저장\n위아래 키: 1씩, Page Up/Down: 10씩, Enter: 다음 값";
         }
         StatusText.Text = message;
         StatusText.SetResourceReference(TextBlock.ForegroundProperty, brush ?? "TextFillColorSecondaryBrush");
@@ -261,8 +261,8 @@ public partial class ParameterWindow : Window
         const int show = 12;
         string list = string.Join("\n", plan.Changed.Take(show).Select(d => $"{d.Name}: 현재 {Text(d, before)}, 새 값 {Text(d, plan.Words)}"))
                       + (plan.Changed.Count > show ? $"\n외 {plan.Changed.Count - show}개" : "");
-        if (!ConfirmDialog.Show(this, "장치에 저장할지 확인",
-                $"{list}\n\n현재 값은 백업 파일로 먼저 저장"
+        if (!ConfirmDialog.Show(this, "장치 저장 확인",
+                $"{list}\n\n저장 전 현재 값 자동 백업"
                 + (legacyBad.Length > 0 ? $"\n{legacyBad}: 레거시 앱 범위 밖, 레거시 펌웨어로 되돌리면 파라미터 전체 초기화" : ""),
                 "장치에 저장", "취소")) return;
 
@@ -289,14 +289,14 @@ public partial class ParameterWindow : Window
             SaveFailed = false;
             string changes = string.Join(", ", plan.Changed.Select(d => $"{d.Name} {Text(d, before)}에서 {Text(d, plan.Words)}"));
             _log(LogLevel.Info, $"파라미터 저장, 다시 읽어 확인: {changes}");
-            message = $"{plan.Changed.Count}개 저장, 다시 읽어 확인함\n전원을 다시 켜면 적용";
+            message = $"{plan.Changed.Count}개 저장 완료, 다시 읽어 확인\n전원 다시 켠 후 적용";
             brush = "SystemFillColorSuccessBrush";
         }
         catch (EepromChangedException ex)
         {
             _log(LogLevel.Error, ex.Message);
             _broken = true;
-            message = "읽은 뒤 장치 값이 바뀜, 저장 안 함\n창을 닫고 다시 읽기(Ctrl+E)";
+            message = "읽은 후 장치 값 변경됨, 저장 안 함\n창 닫고 다시 읽기(Ctrl+E)";
         }
         catch (Exception ex) when (ex is EepromVerifyException or LinkException or DeviceException or IOException
                                        or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
@@ -309,7 +309,7 @@ public partial class ParameterWindow : Window
                 DeviceException d => $"장치 오류 ({Status.Describe(d.StatusCode)})",
                 _ => "통신 끊김",
             };
-            message = $"{what}, 일부만 저장됐을 수 있음\n창을 닫고 장치 전원 껐다 켠 뒤 다시 읽기, 필요하면 백업 불러오기";
+            message = $"{what}, 일부만 저장됐을 가능성 있음\n창 닫고 장치 전원 껐다 켠 뒤 다시 읽기, 필요하면 백업 불러오기";
         }
         finally
         {
@@ -344,16 +344,16 @@ public partial class ParameterWindow : Window
             // 새 앱 백업을 레거시 상태 장치에 (또는 반대로) 넣으면 뜻이 다른 번호가 섞임. 빈 EEPROM은 기준이 없으므로 허용
             if (!Blank && ParamTable.IsNewApp(w) != ParamTable.IsNewApp(_words))
             {
-                Refresh("레거시 앱과 새 앱의 백업은 서로 불러올 수 없음", "SystemFillColorCriticalBrush");
+                Refresh("레거시 앱과 새 앱 간 백업 호환 불가", "SystemFillColorCriticalBrush");
                 return;
             }
             // 체크섬 밖 램프 값은 빈 칸(0xFFFF)일 수 있음: 그런 값은 그대로 둠
             foreach (ParamRow r in _rows)
                 if (r.Def.InSum || r.Def.Allows((short)w[r.Def.Addr])) r.SetNew((short)w[r.Def.Addr]);
-            _log(LogLevel.Info, $"파라미터 백업 불러옴: {dlg.FileName}");
+            _log(LogLevel.Info, $"파라미터 백업 불러오기: {dlg.FileName}");
             AgvIdentity a = AgvIdentity.Parse(w);
             if (_rows.All(r => r.State != ParamState.Invalid))
-                Refresh($"TYPE {a.Type} · ID {a.Id} 백업을 새 값으로 넣음, 다른 값 {Pending}개\n저장 전까지 장치 변경 없음");
+                Refresh($"TYPE {a.Type} · ID {a.Id} 백업을 새 값으로 입력, 현재와 다른 값 {Pending}개\n저장 전까지 장치 변경 없음");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -376,11 +376,11 @@ public partial class ParameterWindow : Window
         if (_session == null)
         {
             if (NewPreset != null || _rows.All(r => r.State != ParamState.Invalid) && EnteredPreset().ToText() == _preset.ToText()) return;
-            if (!ConfirmDialog.Show(this, "저장하지 않은 값 있음", "바꾼 값을 저장하지 않음", "저장하지 않고 닫기", "계속 수정")) e.Cancel = true;
+            if (!ConfirmDialog.Show(this, "저장 안 한 값 있음", "변경한 값 저장 안 됨", "저장 안 하고 닫기", "계속 수정")) e.Cancel = true;
             return;
         }
         if (_broken || Pending == 0) return;
-        if (!ConfirmDialog.Show(this, "저장하지 않은 값 있음", $"고친 값 {Pending}개를 장치에 저장하지 않음", "저장하지 않고 닫기", "계속 수정"))
+        if (!ConfirmDialog.Show(this, "저장 안 한 값 있음", $"변경한 값 {Pending}개 장치에 저장 안 됨", "저장 안 하고 닫기", "계속 수정"))
             e.Cancel = true;
     }
 

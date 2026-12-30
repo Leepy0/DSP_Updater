@@ -283,7 +283,7 @@ public partial class MainWindow
         {
             if (!TryTime(fromTime, out TimeSpan ft) | !TryTime(toTime, out TimeSpan tt))
             {
-                count.Text = "시각은 08:30 형식으로 입력";
+                count.Text = "시각 입력 형식: 08:30";
                 return;
             }
             DateTime from = (fromDate.SelectedDate ?? DateTime.MinValue.Date) + ft;
@@ -325,7 +325,7 @@ public partial class MainWindow
             grid.ItemsSource = rows;
             ApplySort();
             count.Text = perAgv
-                ? $"AGV {rows.Count}대, 기록 {inRange.Count}건" + (unknown > 0 ? $" (TYPE, ID 모르는 {unknown}건 제외)" : "")
+                ? $"AGV {rows.Count}대, 기록 {inRange.Count}건" + (unknown > 0 ? $" (TYPE, ID 미확인 {unknown}건 제외)" : "")
                 : $"{rows.Count}건";
             if (crc != null && !all.Any(r => r.Crc == crc)) count.Text = "현재 파일 기록 없음, 이전 기록은 '모든 파일' 선택";
         }

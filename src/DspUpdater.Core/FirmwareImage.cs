@@ -204,12 +204,12 @@ public sealed class FirmwareImage
         // 진입점 값이 이상하면 경고만 하고 파일 그대로 씀. 진입점이 없는데 섹터 A를 쓰면 부트로더의 진입점이 지워지므로 막음
         ushort? e0 = WordAt(F2808.EntryPoint), e1 = WordAt(F2808.EntryPoint + 1);
         if (KeepsBootloader)
-            issues.Add(new ImageIssue(false, $"진입점(0x3F7FF6, codestart) 없음, 부트로더용으로 보고 쓰는 섹터({UsedSectorText})만 지움"));
+            issues.Add(new ImageIssue(false, $"진입점(0x3F7FF6, codestart) 없음, 부트로더용으로 보고 쓰는 섹터({UsedSectorText})만 지우기"));
         else if (e0 is null || e1 is null)
-            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없이 섹터 A를 씀, 쓰면 부트로더가 지워지고 장치가 시작 안 됨"));
+            issues.Add(new ImageIssue(true, "진입점(0x3F7FF6, codestart) 없이 섹터 A 사용, 쓰면 부트로더가 지워져 장치 시작 불가"));
         else if (!IsLongBranch(e0.Value))
             issues.Add(new ImageIssue(false,
-                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB)이 아님, 쓰면 장치가 시작 안 될 수 있음 (DSP280x_CodeStartBranch.asm 확인)"));
+                $"진입점(0x3F7FF6) 값 0x{e0:X4} 0x{e1:X4}이 분기 명령(LB)이 아님, 쓰면 장치 시작 불가 가능성 있음 (DSP280x_CodeStartBranch.asm 확인)"));
         else
         {
             uint target = ((uint)(e0.Value & 0x3F) << 16) | e1.Value;
@@ -217,20 +217,20 @@ public sealed class FirmwareImage
                 issues.Add(new ImageIssue(false, $"진입점이 플래시 밖(0x{target:X6})으로 분기, 의도한 구성인지 확인"));
         }
         if (Format == ImageFormat.IntelHex && (e0 is null || !IsLongBranch(e0.Value)))
-            issues.Add(new ImageIssue(false, "Intel HEX의 바이트 순서를 확인할 수 없음, .out 사용 권장"));
+            issues.Add(new ImageIssue(false, "Intel HEX의 바이트 순서 확인 불가, .out 사용 권장"));
         for (uint a = F2808.CsmPwlStart; a <= F2808.CsmPwlEnd; a++)
         {
             ushort? v = WordAt(a);
             if (v is null or 0xFFFF) continue;
             issues.Add(new ImageIssue(true,
-                v == 0 ? "CSM 암호 영역(0x3F7FF8~)에 0x0000 포함, 쓰면 장치가 영구히 잠김"
+                v == 0 ? "CSM 암호 영역(0x3F7FF8~)에 0x0000 포함, 쓰면 장치 영구 잠김"
                        : "CSM 암호 영역(0x3F7FF8~)이 0xFFFF가 아님, CSM 암호가 있는 펌웨어는 사용 불가"));
             break;
         }
         if (Skipped.Count > 0)
             issues.Add(new ImageIssue(false, $"플래시 밖 섹션 {Skipped.Count}개 제외: {string.Join(", ", Skipped.Take(3))}{(Skipped.Count > 3 ? " …" : "")}"));
         if (!issues.Any(i => i.IsError) && !KeepsBootloader && UsedSectors.Count < 4)
-            issues.Add(new ImageIssue(false, $"펌웨어가 쓰지 않는 섹터도 지움 (사용 섹터: {UsedSectorText})"));
+            issues.Add(new ImageIssue(false, $"펌웨어 미사용 섹터도 지우기 (사용 섹터: {UsedSectorText})"));
         return issues;
     }
 

@@ -34,7 +34,7 @@ public partial class MainWindow
         if (w.NewPreset == null) return false;
         _preset = w.NewPreset;
         _settings.Set("ParamPreset", _preset.ToText());
-        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트시 자동 적용할 값: {string.Join(", ", _preset.Texts)}" : "업데이트시 자동 적용할 값 비움");
+        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트시 자동 적용할 값: {string.Join(", ", _preset.Texts)}" : "업데이트시 자동 적용할 값 없음");
         return true;
     }
 
@@ -84,15 +84,15 @@ public partial class MainWindow
         AgvIdentity? agv = null;
         try
         {
-            if (!session.CanWrite) return Fail("로더가 파라미터 쓰기를 지원하지 않음");
+            if (!session.CanWrite) return Fail("파라미터 쓰기 미지원 로더");
             ushort[] words = await Task.Run(() => session.Read());
             agv = AgvIdentity.Parse(words);
             var (plan, problem) = preset.Check(words);
             if (plan == null) return Fail(problem!);
             if (plan.Changed.Count == 0)
             {
-                AddLog(LogLevel.Info, $"파라미터 이미 같음: {string.Join(", ", preset.Texts)}");
-                return (true, agv, "파라미터 변경 없음", "파라미터는 이미 정한 값과 같음");
+                AddLog(LogLevel.Info, $"파라미터 변경 없음: {string.Join(", ", preset.Texts)}");
+                return (true, agv, "파라미터 변경 없음", "파라미터 변경 없음");
             }
             AddLog(LogLevel.Info, $"파라미터 백업: {ParameterWindow.SaveBackup(words)}");
             writing = true;
@@ -108,7 +108,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is EepromVerifyException or EepromChangedException or LinkException or DeviceException or IOException
                                        or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
         {
-            return Fail(writing ? $"{ex.Message}, 일부만 저장됐을 수 있음" : ex.Message);
+            return Fail(writing ? $"{ex.Message}, 일부만 저장됐을 가능성 있음" : ex.Message);
         }
         finally
         {
@@ -155,13 +155,13 @@ public partial class MainWindow
         }
         _settings.Set("ParamNewApp", ParamTable.IsNewApp(words));
         _settings.Save();
-        AddLog(LogLevel.Info, $"파라미터 읽음 ({(ParamTable.IsNewApp(words) ? "새 앱" : "레거시")} 기준)");
+        AddLog(LogLevel.Info, $"파라미터 읽기 완료 ({(ParamTable.IsNewApp(words) ? "새 앱" : "레거시")} 기준)");
         var w = new ParameterWindow(session, words, AddLog) { Owner = this, FontFamily = FontFamily };
         FitWindow(w, "Param", 1200, 740, 720, 400);
         w.ShowDialog();
         ShowAgv(w.Agv);
         string note = w.SaveFailed ? "파라미터 저장 실패, 전원 껐다 켠 뒤 값 확인"
-            : w.SavedCount > 0 ? "파라미터 저장함" : "파라미터 변경 없음";
+            : w.SavedCount > 0 ? "파라미터 저장 완료" : "파라미터 변경 없음";
         return (!w.SaveFailed, w.Agv, note);
     }
 
@@ -172,7 +172,7 @@ public partial class MainWindow
         if (_countdown) StopCountdown();
         if (SelectedPort is not string port)
         {
-            ShowNotice("COM 포트 없음", "USB-시리얼 변환기 꽂기", "");
+            ShowNotice("COM 포트 없음", "USB-시리얼 변환기 연결", "");
             return;
         }
         UpdateOptions opt = Options() with { WaitDeviceSeconds = 60 };

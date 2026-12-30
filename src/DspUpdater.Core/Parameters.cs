@@ -258,7 +258,7 @@ public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Va
     /// <summary>장치에서 읽은 값에 적용한 결과. 하나라도 쓸 수 없으면 아무것도 쓰지 않도록 이유만 돌려줌</summary>
     public (ParamPlan? Plan, string? Problem) Check(IReadOnlyList<ushort> words)
     {
-        if (words.Take(AgvIdentity.ParamWords).All(w => w == 0xFFFF)) return (null, "장치 EEPROM이 비어 있음");
+        if (words.Take(AgvIdentity.ParamWords).All(w => w == 0xFFFF)) return (null, "장치 EEPROM 비어 있음");
         var device = ParamTable.For(words).ToDictionary(d => d.Addr);
         var other = Table(NewApp).Where(d => Values.ContainsKey(d.Addr) && device[d.Addr].Name != d.Name).Select(d => d.Name).ToList();
         if (other.Count > 0) return (null, $"이 장치에서는 뜻이 다른 파라미터: {string.Join(", ", other)}");
@@ -270,10 +270,10 @@ public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Va
 }
 
 /// <summary>장치 EEPROM이 화면에 읽어 둔 내용과 달라 쓰지 않음</summary>
-public sealed class EepromChangedException() : Exception("장치 EEPROM이 읽은 뒤 바뀜");
+public sealed class EepromChangedException() : Exception("읽은 후 장치 EEPROM 변경됨");
 
 /// <summary>쓴 뒤 다시 읽은 값이 다름</summary>
-public sealed class EepromVerifyException(int address) : Exception($"EEPROM 주소 {address}: 쓴 값과 읽은 값이 다름")
+public sealed class EepromVerifyException(int address) : Exception($"EEPROM 주소 {address}: 쓴 값과 읽은 값 불일치")
 {
     public int Address { get; } = address;
 }

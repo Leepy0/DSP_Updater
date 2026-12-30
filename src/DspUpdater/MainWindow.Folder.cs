@@ -76,7 +76,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or ArgumentException)
         {
-            error = "폴더를 읽을 수 없음, 드라이브 연결과 권한 확인";
+            error = "폴더 읽기 실패, 드라이브 연결과 권한 확인";
         }
         if (gen != _folderGen) return;
         _folderLoading = null;
@@ -89,7 +89,7 @@ public partial class MainWindow
             MarkCurrentInFolder();
         }
         ShowFolderNote(error.Length > 0 ? error
-            : files.Count == 0 ? "이 폴더에 .out 없음, 하위 폴더는 찾지 않음"
+            : files.Count == 0 ? ".out 파일 없음 (하위 폴더 제외)"
             : files.Count > FolderListMax ? $"{files.Count}개 중 최신 {FolderListMax}개만 표시"
             : "");
     }
@@ -114,7 +114,7 @@ public partial class MainWindow
         if (_running || sender is not FrameworkElement { Tag: string path }) return;
         if (!File.Exists(path))
         {
-            ShowNotice("파일 없음", path, "옮겼거나 삭제된 파일, 폴더 목록을 다시 읽음");
+            ShowNotice("파일 없음", path, "이동 또는 삭제된 파일, 폴더 목록 새로 고침");
             _ = RefreshFolderAsync();
             return;
         }

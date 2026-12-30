@@ -134,9 +134,9 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="DeviceText" Style="{StaticResource Title}" VerticalAlignment="Center" />
                 <TextBlock x:Name="NoteText" Grid.Column="1" Style="{StaticResource Caption}" Margin="16,0" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="2" Text="찾기" Style="{StaticResource Caption}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="검색" Style="{StaticResource Caption}" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <TextBox x:Name="Search" Grid.Column="3" MinHeight="36" VerticalContentAlignment="Center" TextChanged="OnSearch" PreviewKeyDown="OnSearchKey"
-                         AutomationProperties.Name="파라미터 찾기" ToolTip="표시 이름, 설명, 레거시 이름, 번호로 찾기 (Ctrl+F)&#x0a;Enter: 첫 번째 값으로 이동" />
+                         AutomationProperties.Name="파라미터 검색" ToolTip="표시 이름, 설명, 레거시 이름, 번호 검색 (Ctrl+F)&#x0a;Enter: 첫 번째 값으로 이동" />
             </Grid>
         </Border>
 
@@ -165,7 +165,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock x:Name="NoMatch" Text="찾는 파라미터 없음" Style="{StaticResource Caption}" Margin="8" Visibility="Collapsed" />
+                <TextBlock x:Name="NoMatch" Text="검색 결과 없음" Style="{StaticResource Caption}" Margin="8" Visibility="Collapsed" />
             </Grid>
         </ScrollViewer>
 
@@ -178,9 +178,9 @@
                 <TextBlock x:Name="StatusText" Style="{StaticResource Body}" FontSize="13" VerticalAlignment="Center" Margin="0,0,16,0" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BackupButton" Content="백업 불러오기…" MinHeight="40" Padding="12,8" Click="OnLoadBackup"
-                            ToolTip="백업 값을 새 값으로 넣기, 저장 전까지 장치 변경 없음" />
+                            ToolTip="백업 값을 새 값으로 입력, 저장 전까지 장치 변경 없음" />
                     <Button x:Name="UndoButton" Content="되돌리기" MinHeight="40" Padding="12,8" Margin="8,0,0,0" Click="OnUndo"
-                            ToolTip="모두 현재 값으로" />
+                            ToolTip="모두 현재 값으로 복원" />
                     <Button x:Name="CloseButton" Content="닫기" MinHeight="40" Padding="12,8" Margin="8,0,0,0" IsCancel="True" Click="OnCloseClick" />
                     <Button x:Name="SaveButton" Content="장치에 저장" MinHeight="40" MinWidth="144" Padding="12,8" Margin="8,0,0,0" Click="OnSave"
                             ToolTip="Ctrl+S" Style="{DynamicResource AccentButtonStyle}" />

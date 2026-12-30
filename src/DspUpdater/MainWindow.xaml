@@ -85,15 +85,15 @@
                     <MenuItem x:Name="FolderMenu" Header="펌웨어 폴더 선택(_D)…" InputGestureText="Ctrl+Shift+O" Click="OnChooseFolder" />
                     <MenuItem x:Name="RecentMenu" Header="최근 파일(_R)" />
                     <Separator />
-                    <MenuItem Header="끝내기(_X)" Click="OnExit" />
+                    <MenuItem Header="종료(_X)" Click="OnExit" />
                 </MenuItem>
                 <!-- 연속 작업, 파라미터 자동 적용, 포트 다시 찾기는 메인 화면에 있으므로 메뉴에 겹쳐 두지 않음 -->
                 <MenuItem Header="장치(_D)">
                     <MenuItem x:Name="ParametersMenu" Header="파라미터 수동 변경(_E)…" InputGestureText="Ctrl+E" Click="OnParameters"
-                              ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정" />
+                              ToolTip="펌웨어 유지, 장치 EEPROM 값만 읽기와 수정" />
                     <MenuItem Header="펌웨어 처음부터 다시 쓰기(_W)" InputGestureText="Ctrl+F5" Command="{x:Static local:MainWindow.RewriteCommand}"
                               ToolTipService.ShowOnDisabled="True"
-                              ToolTip="장치에 같은 펌웨어가 있어도 전부 지우고 다시 쓰기&#10;파라미터(EEPROM)는 그대로" />
+                              ToolTip="같은 펌웨어여도 전체 지우고 다시 쓰기&#10;파라미터(EEPROM) 유지" />
                 </MenuItem>
                 <MenuItem Header="기록(_R)">
                     <MenuItem Header="결과 표(_T)" InputGestureText="Ctrl+T" Click="OnShowTable" />
@@ -105,14 +105,14 @@
                         <MenuItem x:Name="Baud115" Header="_115,200 bps (모든 보드)" IsCheckable="True" Click="OnBaudMenu" Tag="115200"
                                   ToolTip="모든 보드에서 사용 가능" />
                         <MenuItem x:Name="Baud230" Header="_230,400 bps" IsCheckable="True" Click="OnBaudMenu" Tag="230400"
-                                  ToolTip="보드의 RS232 트랜시버가 지원해야 함, 안 되면 115,200 bps로 진행" />
+                                  ToolTip="보드 RS232 트랜시버 지원 필요, 실패 시 115,200 bps로 진행" />
                         <MenuItem x:Name="Baud460" Header="_460,800 bps (기본)" IsCheckable="True" Click="OnBaudMenu" Tag="460800"
-                                  ToolTip="보드의 RS232 트랜시버가 지원해야 함, 안 되면 115,200 bps로 진행" />
+                                  ToolTip="보드 RS232 트랜시버 지원 필요, 실패 시 115,200 bps로 진행" />
                         <MenuItem x:Name="Baud625" Header="_625,000 bps" IsCheckable="True" Click="OnBaudMenu" Tag="625000"
-                                  ToolTip="보드와 USB 변환기가 지원해야 함, 안 되면 460,800이나 115,200 bps로 진행" />
+                                  ToolTip="보드와 USB 변환기 지원 필요, 실패 시 460,800 또는 115,200 bps로 진행" />
                     </MenuItem>
                     <MenuItem Header="화면 테마(_T)">
-                        <MenuItem x:Name="ThemeSystem" Header="시스템 설정 따름(_S)" IsCheckable="True" Click="OnThemeMenu" Tag="System" />
+                        <MenuItem x:Name="ThemeSystem" Header="시스템 설정(_S)" IsCheckable="True" Click="OnThemeMenu" Tag="System" />
                         <MenuItem x:Name="ThemeLight" Header="밝게(_L)" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />
                         <MenuItem x:Name="ThemeDark" Header="어둡게(_D)" IsCheckable="True" Click="OnThemeMenu" Tag="Dark" />
                     </MenuItem>
@@ -120,7 +120,7 @@
                     <MenuItem x:Name="AdvancedMenu" Header="고급 설정(_A)…" Click="OnAdvanced" />
                 </MenuItem>
                 <MenuItem Header="도움말(_H)">
-                    <MenuItem Header="사용법(_G)" Click="OnGuide" ToolTip="그림과 영상으로 보는 사용법, 웹 브라우저로 열림" />
+                    <MenuItem Header="사용법(_G)" Click="OnGuide" ToolTip="그림, 영상 사용법 (웹 브라우저)" />
                     <MenuItem Header="프로그램 정보(_A)" InputGestureText="F1" Click="OnAbout" />
                 </MenuItem>
             </Menu>
@@ -151,14 +151,14 @@
                 </Button>
             </Grid>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,8" VerticalAlignment="Center">
-                <Border x:Name="PortPill" CornerRadius="8" BorderThickness="1" Padding="12,0" MinHeight="40" ToolTip="PC와 USB-시리얼 변환기">
+                <Border x:Name="PortPill" CornerRadius="8" BorderThickness="1" Padding="12,0" MinHeight="40" ToolTip="PC와 USB-시리얼 변환기 연결 상태">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="PortPillIcon" Style="{StaticResource Icon}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock x:Name="PortPillText" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
                 <Border x:Name="LinkLine" Width="24" Height="2" VerticalAlignment="Center" />
-                <Border x:Name="DevicePill" CornerRadius="8" BorderThickness="1" Padding="12,0" MinHeight="40" ToolTip="변환기와 장치, 업데이트를 시작해야 장치에 연결">
+                <Border x:Name="DevicePill" CornerRadius="8" BorderThickness="1" Padding="12,0" MinHeight="40" ToolTip="변환기와 장치 연결 상태, 업데이트 시작 시 연결">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="DevicePillIcon" Style="{StaticResource Icon}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock x:Name="DevicePillText" VerticalAlignment="Center" />
@@ -223,7 +223,7 @@
                             <Button x:Name="OpenButton" Content="파일 열기…" MinHeight="40" Padding="8" HorizontalAlignment="Stretch"
                                     Command="{x:Static ApplicationCommands.Open}" ToolTip=".out 파일 하나 열기 (Ctrl+O)" />
                             <Button x:Name="FolderButton" Grid.Column="2" Content="폴더 선택…" MinHeight="40" Padding="8" HorizontalAlignment="Stretch"
-                                    Click="OnChooseFolder" ToolTip="폴더의 .out 목록을 켤 때마다 표시 (Ctrl+Shift+O)" />
+                                    Click="OnChooseFolder" ToolTip="폴더의 .out 목록 표시, 다음 실행 때도 유지 (Ctrl+Shift+O)" />
                         </Grid>
                         <!-- 펌웨어 폴더: 한 번 선택하면 켤 때마다 .out 목록 (수정시간 내림차순) -->
                         <StackPanel x:Name="FolderPanel" Margin="0,8,0,0" Visibility="Collapsed">
@@ -308,11 +308,11 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <CheckBox x:Name="ParamAfterCheck" MinHeight="40" Padding="8,0,0,0" VerticalContentAlignment="Center" Click="OnParamAfterCheck" Content="업데이트시 자동 적용"
-                                          ToolTip="업데이트가 끝날 때마다 미리 정한 값을 장치에 저장, 나머지 값은 그대로" />
+                                          ToolTip="업데이트 완료 시 설정한 값을 장치에 저장, 나머지 값 유지" />
                                 <Button x:Name="ParametersButton" Grid.Column="1" Content="수동 변경…" MinHeight="40" Padding="12,8" Margin="8,0,0,0" Click="OnParameters"
-                                        AutomationProperties.Name="파라미터 수동 변경" ToolTip="펌웨어는 그대로 두고 장치 EEPROM 값만 읽고 수정 (Ctrl+E)" />
+                                        AutomationProperties.Name="파라미터 수동 변경" ToolTip="펌웨어 유지, 장치 EEPROM 값만 읽기와 수정 (Ctrl+E)" />
                                 <Button x:Name="PresetLink" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource LinkButton}" Click="OnEditPreset" HorizontalAlignment="Left" Margin="20,0,0,0"
-                                        AutomationProperties.Name="적용할 값 정하기">
+                                        AutomationProperties.Name="적용할 값 설정">
                                     <TextBlock x:Name="PresetLinkText" TextTrimming="CharacterEllipsis" />
                                 </Button>
                             </Grid>
@@ -358,8 +358,8 @@
                             <TextBlock x:Name="M1Label" Text="예상 시간" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M1" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" ToolTip="지금 연 .out의 전체 기간 성공, 실패 건수 (CRC32가 같은 기록)">
-                            <TextBlock Text="이 파일 기록" Style="{StaticResource Caption}" />
+                        <StackPanel Grid.Column="1" ToolTip="선택한 파일의 전체 기간 성공, 실패 건수 (CRC32 기준)">
+                            <TextBlock Text="기록" Style="{StaticResource Caption}" />
                             <TextBlock x:Name="M2" Style="{StaticResource Subtitle}" Text="–" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" ToolTip="장치 EEPROM에 저장된 TYPE과 ID">
@@ -455,7 +455,7 @@
                         <TextBlock Text="결과 기록" Style="{StaticResource Caption}" VerticalAlignment="Center"
                                    ToolTip="Enter: 상세 로그, Ctrl+C: 선택한 줄 복사" />
                         <Button x:Name="DoneListButton" Grid.Column="1" Style="{StaticResource LinkButton}" Click="OnToggleDoneList" Content="작업 완료 리스트"
-                                ToolTip="선택한 파일로 업데이트 완료한 AGV를 오른쪽에 표시, 다시 누르면 닫힘" />
+                                ToolTip="선택한 파일로 업데이트 완료한 AGV 목록, 다시 누르면 닫기" />
                         <Button Grid.Column="2" Style="{StaticResource LinkButton}" Click="OnShowTable" Content="결과 표 (Ctrl+T)" />
                         <Button Grid.Column="3" Style="{StaticResource LinkButton}" Command="{x:Static ApplicationCommands.Find}" Content="상세 로그 (Ctrl+L)" />
                     </Grid>
@@ -479,9 +479,9 @@
                             <Border HorizontalAlignment="Left" CornerRadius="8" Padding="4" Background="{DynamicResource ControlAltFillColorSecondaryBrush}">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="SingleRadio" Style="{StaticResource Segment}" GroupName="RunMode" Content="한 대씩" Click="OnRunMode"
-                                                 ToolTip="한 대가 끝나면 멈춤" />
+                                                 ToolTip="한 대 완료 후 정지" />
                                     <RadioButton x:Name="ChainRadio" Style="{StaticResource Segment}" GroupName="RunMode" Content="연속 작업" Margin="4,0,0,0" Click="OnRunMode"
-                                                 ToolTip="성공 3초 뒤 다음 장치 대기, Esc로 멈춤" />
+                                                 ToolTip="성공 3초 후 다음 장치 대기, Esc로 정지" />
                                 </StackPanel>
                             </Border>
                             <TextBlock x:Name="StartNote" Style="{StaticResource Caption}" Margin="4,4,0,0" MaxHeight="32" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />

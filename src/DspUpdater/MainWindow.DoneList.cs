@@ -102,7 +102,7 @@ public partial class MainWindow
             DoneCount.Text = "선택한 파일 없음";
             DoneFile.Text = "";
             DoneFile.ToolTip = null;
-            ShowDoneNote("펌웨어 파일을 선택하면 표시");
+            ShowDoneNote("펌웨어 파일 선택 시 표시");
             DoneItems.ItemsSource = null;
             DoneHeader.Visibility = Visibility.Collapsed;
             return;
@@ -114,9 +114,9 @@ public partial class MainWindow
             .DistinctBy(r => (r.At.Ticks / TimeSpan.TicksPerSecond, r.AgvType, r.AgvId));
         var (rows, unknown) = DoneList.Build(ok.Select(r => (r.At, r.AgvType, r.AgvId, r.Seconds, r.WriteSeconds != null)));
         DoneFile.Text = System.IO.Path.GetFileName(_image.Path);
-        DoneFile.ToolTip = $"{_image.Path}\nCRC32 0x{crc:X8}, 다시 빌드한 파일은 다른 파일로 봄";
+        DoneFile.ToolTip = $"{_image.Path}\nCRC32 0x{crc:X8}, 다시 빌드한 파일은 다른 파일로 처리";
         DoneCount.Text = $"AGV {rows.Count}대";
-        ShowDoneNote(unknown > 0 ? $"TYPE, ID 모르는 {unknown}건 제외" : "");
+        ShowDoneNote(unknown > 0 ? $"TYPE, ID 미확인 {unknown}건 제외" : "");
         DoneItems.ItemsSource = rows.Select(r => new DoneRow(r)).ToList();
         DoneHeader.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

@@ -213,7 +213,7 @@ public static class Updater
     /// </summary>
     public static async Task<PendingUpdate> DownloadAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct)
     {
-        string exe = ExePath ?? throw new UpdateException("실행 파일 위치를 찾을 수 없음", "릴리스 페이지에서 직접 받기");
+        string exe = ExePath ?? throw new UpdateException("실행 파일 위치 확인 불가", "릴리스 페이지에서 직접 받기");
         UpdateManifest m = await SignedManifestAsync(r, ct);
         Directory.CreateDirectory(UpdateDir);
         string target = Path.Combine(UpdateDir, $"DspUpdater_{m.Version.ToString(3)}.exe");
@@ -277,12 +277,12 @@ public static class Updater
         using (HttpResponseMessage res = await Http.GetAsync(url + ".sig", ct))
         {
             if (res.StatusCode == HttpStatusCode.NotFound)
-                throw new UpdateException("서명 없는 릴리스라 받지 않음", "배포 담당자에게 문의");
+                throw new UpdateException("서명 없는 릴리스, 받기 중단", "배포 담당자에게 문의");
             res.EnsureSuccessStatusCode();
             sig = await ReadLimitedAsync(res, 4096, ct);
         }
         if (!UpdateManifest.VerifySignature(json, sig, SigningPublicKeyPem))
-            throw new UpdateException("릴리스 서명이 맞지 않아 받지 않음", "파일이 변조됐을 수 있음, 배포 담당자에게 문의");
+            throw new UpdateException("릴리스 서명 불일치, 받기 중단", "파일 변조 가능성 있음, 배포 담당자에게 문의");
         UpdateManifest m;
         try
         {
@@ -299,14 +299,14 @@ public static class Updater
 
     private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage res, int max, CancellationToken ct)
     {
-        if (res.Content.Headers.ContentLength > max) throw new UpdateException("응답이 너무 큼", "잠시 뒤 다시 확인");
+        if (res.Content.Headers.ContentLength > max) throw new UpdateException("응답 크기 초과", "잠시 뒤 다시 확인");
         await using Stream s = await res.Content.ReadAsStreamAsync(ct);
         var ms = new MemoryStream();
         var buf = new byte[8192];
         int n;
         while ((n = await s.ReadAsync(buf, ct)) > 0)
         {
-            if (ms.Length + n > max) throw new UpdateException("응답이 너무 큼", "잠시 뒤 다시 확인");
+            if (ms.Length + n > max) throw new UpdateException("응답 크기 초과", "잠시 뒤 다시 확인");
             ms.Write(buf, 0, n);
         }
         return ms.ToArray();
@@ -336,7 +336,7 @@ public static class Updater
                     n = await src.ReadAsync(buf, idle.Token);
                     if (n <= 0) break;
                     done += n;
-                    if (done > total) throw new UpdateException("받은 파일이 예상 크기보다 큼", "네트워크 확인 후 다시 받기");
+                    if (done > total) throw new UpdateException("받은 파일 크기 초과", "네트워크 확인 후 다시 받기");
                     await dst.WriteAsync(buf.AsMemory(0, n), ct);
                     double pct = done * 100.0 / total;
                     if (pct - reported >= 1)
@@ -411,20 +411,20 @@ public static class Updater
     /// <summary>받아 둔 exe로 교체 (현재 exe → .old, .new → exe, 이름 바꾸기 두 번). 실패하면 현재 exe를 그대로 두고 예외</summary>
     public static void Apply(PendingUpdate p)
     {
-        string exe = ExePath ?? throw new UpdateException("실행 파일 위치를 찾을 수 없음", "릴리스 페이지에서 직접 받기");
+        string exe = ExePath ?? throw new UpdateException("실행 파일 위치 확인 불가", "릴리스 페이지에서 직접 받기");
         if (!p.Path.Equals(ExeSwap.StagedPath(exe), StringComparison.OrdinalIgnoreCase))
-            throw new UpdateException("프로그램 위치가 바뀌어 받아 둔 업데이트를 쓸 수 없음", "프로그램 정보(F1)에서 다시 받기") { DropPending = true };
+            throw new UpdateException("프로그램 위치 변경됨, 받아 둔 업데이트 사용 불가", "프로그램 정보(F1)에서 다시 받기") { DropPending = true };
         try
         {
             ExeSwap.Apply(exe, p.Sha256);
         }
         catch (InvalidDataException ex)
         {
-            throw new UpdateException("받아 둔 업데이트 파일이 없거나 손상됨", "프로그램 정보(F1)에서 다시 받기", ex) { DropPending = true };
+            throw new UpdateException("받아 둔 업데이트 파일 없음 또는 손상", "프로그램 정보(F1)에서 다시 받기", ex) { DropPending = true };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException($"프로그램 교체 실패 ({ex.Message})", "열려 있는 DSP Updater를 모두 닫고 다시 시도", ex);
+            throw new UpdateException($"프로그램 교체 실패 ({ex.Message})", "열려 있는 DSP Updater 모두 닫고 다시 시도", ex);
         }
     }
 
@@ -442,7 +442,7 @@ public static class Updater
 
     /// <summary>.old로 되돌림: 현재 exe → .rollback (다음 실행 때 삭제), .old → exe</summary>
     public static void Rollback() =>
-        Rollback(ExePath ?? throw new UpdateException("실행 파일 위치를 찾을 수 없음", "릴리스 페이지에서 이전 버전 직접 받기"));
+        Rollback(ExePath ?? throw new UpdateException("실행 파일 위치 확인 불가", "릴리스 페이지에서 이전 버전 직접 받기"));
 
     internal static void Rollback(string exe) => ExeSwap.Rollback(exe);
 

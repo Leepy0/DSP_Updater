@@ -309,7 +309,7 @@ public class LinkFaultTests
         var (dev, s, _) = Sim.Make(new UpdateOptions());
         dev.DropResponses[Cmd.Write] = 100;     // 커널 보내는 중 응답 끊김
         var ex = Assert.Throws<LinkException>(() => s.Run(CancellationToken.None));
-        Assert.Equal("로더 보내는 중 통신 끊김", ex.Message);
+        Assert.Equal("로더 전송 중 통신 끊김", ex.Message);
         Assert.Contains("0x02", ex.Detail);
         Assert.False(s.FlashTouched);
     }
@@ -758,7 +758,8 @@ public class CsvTests
         Assert.False(Csv.SkippedWrite(""));
         Assert.Equal("파라미터 변경: DRS, WS, AT", Csv.ParamNote("fallback from 460800; erased AB; 파라미터 3개 변경: DRS 30에서 35, WS -2에서 20.5, AT OFF에서 ON"));
         Assert.Equal("파라미터 변경: DRS, WS, JSP, ACC 외 2개", Csv.ParamNote("erased AB; 파라미터 6개 저장함: DRS 35, WS 20.5, JSP 40, ACC 12 외 2개"));
-        Assert.Null(Csv.ParamNote("unchanged; 파라미터는 이미 정한 값과 같음"));
+        Assert.Null(Csv.ParamNote("unchanged; 파라미터는 이미 정한 값과 같음"));   // 옛 기록
+        Assert.Null(Csv.ParamNote("unchanged; 파라미터 변경 없음"));
         Assert.Null(Csv.ParamNote("erased AB"));
         Assert.Null(Csv.ParamNote("unchanged; params failed: 응답 없음"));
         Assert.Equal("\"a,b\"", Csv.Field("a,b"));

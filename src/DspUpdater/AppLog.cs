@@ -240,7 +240,7 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
     public string ResultIcon => Result switch { "ok" => "\uE73E", "fail" => "\uEA39", "cancel" => "\uE711", _ => "" };
     public string AgvText => AgvType is int t && AgvId is int i
         ? $"TYPE {t} · ID {i}" + (Eeprom == "checksum" ? " (체크섬 불일치)" : "")
-        : Eeprom == "blank" ? "초기 보드" : "TYPE, ID 모름";
+        : Eeprom == "blank" ? "초기 보드" : "TYPE, ID 미확인";
     public string FileText => (FlashEmpty ? "펌웨어 없음, " : "") + System.IO.Path.GetFileName(File) + (FileTime is DateTime f ? $" ({f:MM-dd HH:mm})" : "");
     /// <summary>같은 펌웨어인지 (CRC32로 판단, 없으면 파일 이름·시각)</summary>
     public string FirmwareKey => Crc != 0 ? $"{Crc:X8}" : FileText;

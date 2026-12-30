@@ -245,7 +245,7 @@ public sealed class UpdateSession
             "케이블 다시 꽂고 장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 ROM 부트 통신 속도를 9,600으로"),
         UpdateStage.SwitchBaud => ("속도 전환 중 응답 없음",
             "장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정 › 고급 설정에서 크리스탈 주파수 확인"),
-        UpdateStage.LoadKernel => ("로더 보내는 중 통신 끊김",
+        UpdateStage.LoadKernel => ("로더 전송 중 통신 끊김",
             "장치 전원 껐다 켜고 다시 시도(F5)\n반복되면 설정에서 통신 속도를 115,200으로"),
         UpdateStage.Erase or UpdateStage.Program or UpdateStage.Verify or UpdateStage.Finalize when FlashTouched =>
             ("펌웨어 쓰는 중 통신 끊김",
@@ -258,7 +258,7 @@ public sealed class UpdateSession
     /// <summary>true면 ROM이 아니라 앞 작업에서 올린 커널이 응답함 (링크는 그 보율로 맞춰 둠)</summary>
     private bool WaitDevice(CancellationToken ct)
     {
-        Begin(UpdateStage.WaitDevice, "장치 응답 기다리는 중");
+        Begin(UpdateStage.WaitDevice, "장치 응답 대기 중");
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
         int noise = 0;              // ROM 응답이 아닌 데이터를 받은 횟수: 장치는 켜졌지만 SCI 부트가 아님
@@ -303,7 +303,7 @@ public sealed class UpdateSession
                 if (noise++ == 0)
                 {
                     noiseSince = t;
-                    Log(LogLevel.Info, "AGV 앱 통신으로 보이는 데이터 수신, 업데이트 모드 기다리는 중");
+                    Log(LogLevel.Info, "AGV 앱 통신으로 보이는 데이터 수신, 업데이트 모드 대기 중");
                 }
                 noiseAt = t;
             }
@@ -330,7 +330,7 @@ public sealed class UpdateSession
                 ? "업데이트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
                 : noise == 0 && t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
                     ? "응답 없으면 케이블 꽂은 채 장치 전원 껐다 켜기"
-                    : "장치 응답 기다리는 중";
+                    : "장치 응답 대기 중";
             Report(0, hint);
         }
         _link.DiscardInput();
@@ -393,7 +393,7 @@ public sealed class UpdateSession
             }
             else
             {
-                Log(LogLevel.Warn, $"중단된 로더 실행 중 (role {role}), 장치 전원 껐다 켜야 함");
+                Log(LogLevel.Warn, $"중단된 로더 실행 중 (role {role}), 장치 전원 껐다 켜기 필요");
             }
             break;
         }
@@ -440,7 +440,7 @@ public sealed class UpdateSession
 
     private void LoadStage1(double lspclkHz, CancellationToken ct)
     {
-        Begin(UpdateStage.LoadStage1, "로더 보내는 중");
+        Begin(UpdateStage.LoadStage1, "로더 전송 중");
         int div = F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz);
         var (brr, actual, err) = F2808.Brr(lspclkHz, _opt.SafeBaud);
         if (Math.Abs(err) > 2.5)
@@ -463,7 +463,7 @@ public sealed class UpdateSession
             if ((i & 31) == 0)
             {
                 ct.ThrowIfCancellationRequested();
-                Report((double)i / stream.Length, $"로더 보내는 중 {i}/{stream.Length} 바이트");
+                Report((double)i / stream.Length, $"로더 전송 중 {i}/{stream.Length} 바이트");
             }
             if ((i - _romSent) % window == 0) _link.Write(stream.AsSpan(i, Math.Min(window, stream.Length - i)));
             int echo = _link.ReadByte(500);
@@ -557,7 +557,7 @@ public sealed class UpdateSession
         _link.SetBaud(fallback);
         if (!supported)
         {
-            Log(LogLevel.Warn, $"이 COM 포트는 {baud} bps를 지원하지 않음");
+            Log(LogLevel.Warn, $"COM 포트가 {baud} bps 미지원");
             return false;
         }
         try
@@ -601,7 +601,7 @@ public sealed class UpdateSession
 
     private void LoadKernel(CancellationToken ct)
     {
-        Begin(UpdateStage.LoadKernel, "로더 보내는 중");
+        Begin(UpdateStage.LoadKernel, "로더 전송 중");
         // 커널 설정 블록: 실제 SYSCLK(kHz) → Flash API 스케일 계수. 틀리면 플래시 타이밍이 어긋나므로 필수
         BootTable k = BootTable.Parse(_loaders.Kernel.ToStream());
         uint khz = (uint)Math.Round(F2808.SysclkMHz(_opt.OscMHz, F2808.PllDiv(_opt.OscMHz, _opt.SysclkMHz)) * 1000);
@@ -616,7 +616,7 @@ public sealed class UpdateSession
                 int n = Math.Min(Frame.MaxDataWords, b.Words.Length - off);
                 _dev.WriteRam(b.Address + (uint)off, b.Words.AsSpan(off, n), ct);
                 done += n;
-                Report((double)done / total, $"로더 보내는 중 {done * 2 / 1024.0:0.0}/{total * 2 / 1024.0:0.0} KB");
+                Report((double)done / total, $"로더 전송 중 {done * 2 / 1024.0:0.0}/{total * 2 / 1024.0:0.0} KB");
             }
         }
         try
@@ -648,16 +648,16 @@ public sealed class UpdateSession
         }
         catch (DeviceException de) when (de.StatusCode == Status.BadCommand)
         {
-            Log(LogLevel.Warn, "AGV TYPE, ID 모름: 로더가 EEPROM 읽기를 지원하지 않음");
+            Log(LogLevel.Warn, "AGV TYPE, ID 미확인: EEPROM 읽기 미지원 로더");
         }
         catch (DeviceException de)
         {
-            Log(LogLevel.Warn, $"AGV TYPE, ID 모름: EEPROM 읽기 오류 ({de.Message})");
+            Log(LogLevel.Warn, $"AGV TYPE, ID 미확인: EEPROM 읽기 오류 ({de.Message})");
         }
         catch (LinkException le)
         {
             // 플래시를 건드리기 전이라 계속 진행. 링크가 정말 끊겼으면 다음 단계(섹터 비교)에서 멈춤
-            Log(LogLevel.Warn, $"AGV TYPE, ID 모름: EEPROM 응답 없음 ({le.Message})");
+            Log(LogLevel.Warn, $"AGV TYPE, ID 미확인: EEPROM 응답 없음 ({le.Message})");
         }
     }
 
@@ -727,14 +727,14 @@ public sealed class UpdateSession
             }
             catch (LinkException le)
             {
-                Log(LogLevel.Error, $"섹터 {name} 지우기 응답 없음 ({le.Message}), 커널 응답 기다림");
+                Log(LogLevel.Error, $"섹터 {name} 지우기 응답 없음 ({le.Message}), 커널 응답 대기");
                 if (!WaitKernelAlive(name)) throw;
                 Log(LogLevel.Warn, $"커널 응답 확인, 섹터 {name} 다시 지움");
                 _dev.Erase(mask, _opt.EraseTimeoutMs, CancellationToken.None);
             }
             catch (DeviceException de) when (de.CsmLocked)
             {
-                throw new LinkException("장치가 CSM 암호로 잠겨 지울 수 없음",
+                throw new LinkException("CSM 암호로 장치 잠김, 지우기 불가",
                     "장치 전원 껐다 켜기, JTAG로 CSM 상태 확인 필요", de.Message);
             }
             Log(LogLevel.Info, $"섹터 {name} 지움 {t.Elapsed.TotalSeconds:0.00}초");
@@ -750,7 +750,7 @@ public sealed class UpdateSession
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed.TotalSeconds < _opt.EraseRecoverSeconds)
         {
-            Report(0, $"섹터 {sector} 지우기 응답 기다리는 중, 전원 끄지 말 것 ({_opt.EraseRecoverSeconds - (int)sw.Elapsed.TotalSeconds}초)");
+            Report(0, $"섹터 {sector} 지우기 응답 대기 중, 전원 끄지 말 것 ({_opt.EraseRecoverSeconds - (int)sw.Elapsed.TotalSeconds}초)");
             try
             {
                 var (role, _, _) = _dev.Ping(500, 0, CancellationToken.None);
@@ -808,7 +808,7 @@ public sealed class UpdateSession
     /// </summary>
     private void WriteEntryPoint()
     {
-        Begin(UpdateStage.Finalize, "마무리하는 중");
+        Begin(UpdateStage.Finalize, "마무리 중");
         ushort[] entry = { _image.WordAt(F2808.EntryPoint) ?? 0xFFFF, _image.WordAt(F2808.EntryPoint + 1) ?? 0xFFFF };
         if (!FirmwareImage.IsLongBranch(entry[0]))
             Log(LogLevel.Warn, $"파일의 진입점이 없거나 분기 명령이 아님 (0x{entry[0]:X4} 0x{entry[1]:X4}), 파일 그대로 씀");
