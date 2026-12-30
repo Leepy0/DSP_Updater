@@ -1365,6 +1365,8 @@ public partial class MainWindow : Window
         StatusLeft.Text = $"통신 속도 {_baud:N0} bps" +
                           (_oscMHz == 20 ? "" : $" · 크리스탈 {_oscMHz:0.###} MHz") + (_romBaud == 19200 ? "" : $" · ROM 부트 {_romBaud:N0} bps") +
                           (_eraseAll ? "" : " · 사용 섹터만 지우기");
+        // 저장 못 한 결과가 있으면 풀릴 때까지 계속 표시
+        if (AppLog.HistoryPending is > 0 and int n) StatusLeft.Text = HistoryBlockedText(n);
         StatusRight.Text = $"v{Updater.VersionText} · {Updater.ChannelName}";
     }
 
@@ -1524,7 +1526,7 @@ public partial class MainWindow : Window
     private void AddResult(ResultEntry r, bool scroll = true)
     {
         if (_lastResult != null && !r.ParamsOnly && _lastResult.FirmwareKey != r.FirmwareKey)
-            _results.Add(new ResultRow(null, $"펌웨어 변경: {r.FileText}"));
+            _results.Add(new ResultRow(null, $"펌웨어 변경: {(r with { FlashEmpty = false }).FileText}"));
         var row = new ResultRow(r, null);
         _results.Add(row);
         if (!r.ParamsOnly) _lastResult = r;
@@ -1536,10 +1538,12 @@ public partial class MainWindow : Window
         if (scroll && AppLog.HistoryPending > 0) ShowHistoryBlocked();
     }
 
+    private static string HistoryBlockedText(int n) => $"결과 {n}건 저장 대기, 엑셀에서 연 history.csv 닫기";
+
     private void ShowHistoryBlocked()
     {
         int n = AppLog.HistoryPending;
-        ShowNotice2(n > 0 ? $"결과 {n}건 저장 대기, 엑셀에서 연 history.csv 닫기" : "대기 중이던 결과 저장 완료");
+        ShowNotice2(n > 0 ? HistoryBlockedText(n) : "대기 중이던 결과 저장 완료");
     }
 
     /// <summary>

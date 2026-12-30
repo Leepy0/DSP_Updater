@@ -79,7 +79,8 @@ public sealed class LogWriterTests : IDisposable
         RunMarker.TakeLeftovers(_dir, got.Add);
         Assert.Empty(got);                              // 작업 중인 다른 창
         string path = Directory.GetFiles(_dir, "running-*").Single();
-        string copy = File.ReadAllText(path);
+        string copy;
+        using (var rd = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) copy = rd.ReadToEnd();
         m.Dispose();
         RunMarker.TakeLeftovers(_dir, got.Add);
         Assert.Empty(got);                              // 정상으로 끝남
