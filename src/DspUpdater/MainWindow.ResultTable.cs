@@ -316,7 +316,7 @@ public partial class MainWindow
                         };
                     })
                     .Concat(erasedEntry.Where(e => (crc == null || e.Value.Crc == crc) && e.Value.At >= from && e.Value.At <= to
-                                                   && !inRange.Any(r => (r.AgvType, r.AgvId) == e.Key)).Select(e => ToRow(e.Value)))
+                                                   && !inRange.Any(r => (r.AgvType, r.AgvId) == e.Key)).Select(e => ToRow(e.Value) with { Seconds = null }))
                     .OrderBy(r => !erasedEntry.ContainsKey((r.AgvType, r.AgvId))).ThenBy(r => r.AgvType).ThenBy(r => r.AgvId).ToList();
                 erasedCount = rows.Count(r => erasedEntry.ContainsKey((r.AgvType, r.AgvId)));
             }

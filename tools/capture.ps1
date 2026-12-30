@@ -253,7 +253,7 @@ $p.Kill(); Start-Sleep 2
 StartDemo '0'
 ClickEl (Find "적용할 값 설정" $win); WaitName "DRS 새 값" 20 | Out-Null; Start-Sleep 1
 SetParam "DRS" "35"; SetParam "JSP" "40"; SetParam "WS" "20.5"
-$e = Find "대상 TYPE" $AE::RootElement; if ($e) { $e.SetFocus(); Start-Sleep -Milliseconds 400; Key "^a"; Key "181" }
+$e = Find "대상 TYPE 입력" $AE::RootElement; if ($e) { $e.SetFocus(); Start-Sleep -Milliseconds 400; Key "^a"; Key "181" }
 Shot "38-preset-edit"
 ClickEl (Find "저장 (3개)" $AE::RootElement); Start-Sleep 1; Shot "43-preset-ready"
 $preset = (Get-Content "$set\settings.json" -Raw -Encoding utf8 | ConvertFrom-Json).ParamPreset
