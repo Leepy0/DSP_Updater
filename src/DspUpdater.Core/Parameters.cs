@@ -221,8 +221,17 @@ public sealed record ParamPlan(ushort[] Words, IReadOnlyList<ParamDef> Changed, 
 /// AGV ID는 장치마다 달라야 하므로 넣지 못함
 /// </summary>
 /// <param name="NewApp">값을 정할 때 쓴 표 (새 앱 / 레거시). 뜻이 다른 번호를 엉뚱한 장치에 쓰지 않게 함께 보관</param>
-public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Values)
+/// <param name="Type">대상 TYPE. null이면 모든 TYPE (TYPE을 저장하지 않던 버전의 설정)</param>
+public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Values, int? Type = null)
 {
+    public const int MaxType = 999;
+
+    /// <summary>이 장치에 적용할 수 없는 이유 (펌웨어는 그대로 성공). 적용 대상이면 null. 값으로 TYPE을 바꾸는 경우 이미 바뀐 장치도 대상</summary>
+    public string? SkipReason(AgvIdentity agv) =>
+        agv.Initial ? "초기 보드"
+        : Type is int t && agv.Type != t && !(Values.TryGetValue(AgvIdentity.TypeAddr, out short to) && agv.Type == to)
+            ? $"대상 TYPE {t}, 장치 TYPE {agv.Type}" : null;
+
     public static ParamPreset Empty { get; } = new(false, new Dictionary<int, short>());
 
     /// <summary>미리 정할 수 있는 파라미터</summary>
@@ -233,8 +242,9 @@ public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Va
     public IReadOnlyList<string> Texts =>
         Table(NewApp).Where(d => Values.ContainsKey(d.Addr)).Select(d => $"{d.Name} {d.Format(Values[d.Addr])}").ToArray();
 
-    /// <summary>설정 파일에 두는 모양: "legacy;1=35;2=20"</summary>
+    /// <summary>설정 파일에 두는 모양: "legacy;type=181;1=35;2=20" (모든 TYPE이면 type 없음)</summary>
     public string ToText() => string.Join(";", new[] { NewApp ? "new" : "legacy" }
+        .Concat(Type is int t ? [string.Create(CultureInfo.InvariantCulture, $"type={t}")] : Array.Empty<string>())
         .Concat(Values.OrderBy(v => v.Key).Select(v => string.Create(CultureInfo.InvariantCulture, $"{v.Key}={v.Value}"))));
 
     /// <summary>읽을 수 없거나 허용하지 않는 항목이 하나라도 있으면 전체를 버림 (일부만 적용되지 않게)</summary>
@@ -245,14 +255,21 @@ public sealed record ParamPreset(bool NewApp, IReadOnlyDictionary<int, short> Va
         bool newApp = f[0] == "new";
         var table = Table(newApp).ToDictionary(d => d.Addr);
         var values = new Dictionary<int, short>();
+        int? type = null;
         foreach (string item in f.Skip(1))
         {
             string[] kv = item.Split('=');
+            if (kv is ["type", string tv] && type == null)
+            {
+                if (!int.TryParse(tv, NumberStyles.None, CultureInfo.InvariantCulture, out int t) || t > MaxType) return Empty;
+                type = t;
+                continue;
+            }
             if (kv.Length != 2 || !int.TryParse(kv[0], NumberStyles.None, CultureInfo.InvariantCulture, out int a)
                 || !short.TryParse(kv[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out short v)
                 || !table.TryGetValue(a, out ParamDef? d) || !d.Allows(v) || !values.TryAdd(a, v)) return Empty;
         }
-        return new ParamPreset(newApp, values);
+        return new ParamPreset(newApp, values, type);
     }
 
     /// <summary>장치에서 읽은 값에 적용한 결과. 하나라도 쓸 수 없으면 아무것도 쓰지 않도록 이유만 돌려줌</summary>

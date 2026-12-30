@@ -131,6 +131,9 @@ public sealed class UpdateSession
     /// </summary>
     public Func<AgvIdentity?, bool>? ConfirmTarget { get; set; }
 
+    /// <summary>처음 지우기 직전 한 번 (작업 스레드에서 호출). 여기서부터 끝날 때까지 장치에 펌웨어가 없음</summary>
+    public Action? BeforeErase { get; set; }
+
     /// <summary>지울 섹터 (비교 결과). 지우기 전이면 null</summary>
     public IReadOnlyList<char>? EraseSectors { get; private set; }
 
@@ -710,6 +713,7 @@ public sealed class UpdateSession
         {
             ct.ThrowIfCancellationRequested();
             var (name, _, mask) = F2808.Sectors[sectors[i]];
+            if (!FlashTouched) BeforeErase?.Invoke();
             FlashTouched = true;     // 보고보다 먼저: 지우는 동안 화면에 전원 차단 금지 경고가 떠 있어야 함
             Report((double)i / sectors.Length, $"섹터 {name} 지우는 중 ({i + 1}/{sectors.Length})");
             var t = Stopwatch.StartNew();

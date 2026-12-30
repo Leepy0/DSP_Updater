@@ -32,6 +32,9 @@ public partial class ParameterWindow : Window
     /// <summary>저장에 성공한 횟수</summary>
     public int SavedCount { get; private set; }
 
+    /// <summary>저장한 값 (이전 값과 새 값)</summary>
+    public List<string> SavedChanges { get; } = [];
+
     /// <summary>마지막으로 저장이 실패한 채 닫혔는지</summary>
     public bool SaveFailed { get; private set; }
 
@@ -58,6 +61,8 @@ public partial class ParameterWindow : Window
         Title = "업데이트시 자동 적용할 값";
         DeviceText.Text = "업데이트시 자동 적용할 값";
         NoteText.Text = (preset.NewApp ? "새 앱" : "레거시 앱") + " 기준 이름과 범위, AGV ID 제외 (장치마다 다름)";
+        TypePanel.Visibility = Visibility.Visible;
+        TypeBox.Text = preset.Type?.ToString() ?? "";
         BackupButton.Visibility = Visibility.Collapsed;
         UndoButton.Content = "모두 비우기";
         UndoButton.ToolTip = "모든 칸 비우기";
@@ -77,7 +82,20 @@ public partial class ParameterWindow : Window
     public ParamPreset? NewPreset { get; private set; }
 
     private ParamPreset EnteredPreset() => new(_preset.NewApp,
-        _rows.Where(r => r.State == ParamState.Changed).ToDictionary(r => r.Def.Addr, r => r.NewValue!.Value));
+        _rows.Where(r => r.State == ParamState.Changed).ToDictionary(r => r.Def.Addr, r => r.NewValue!.Value), TypeValid(out int? t) ? t : _preset.Type);
+
+    /// <summary>대상 TYPE 칸. 비우면 모든 TYPE(null)</summary>
+    private bool TypeValid(out int? type)
+    {
+        string text = TypeBox.Text.Trim();
+        type = int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int t) && t <= ParamPreset.MaxType ? t : null;
+        return text.Length == 0 || type != null;
+    }
+
+    private void OnTypeChanged(object sender, TextChangedEventArgs e)
+    {
+        if (IsLoaded) Refresh();
+    }
 
     private void InitKeys()
     {
@@ -213,12 +231,13 @@ public partial class ParameterWindow : Window
         if (_session == null)
         {
             UndoButton.IsEnabled = n > 0;
-            SaveButton.IsEnabled = bad.Count == 0;
+            bool typeOk = TypeValid(out int? type);
+            SaveButton.IsEnabled = bad.Count == 0 && typeOk;
             SaveButton.Content = $"저장 ({n}개)";
-            StatusText.Text = bad.Count > 0 ? $"범위 밖 값: {string.Join(", ", bad.Take(6).Select(r => r.Name))}"
-                : "입력한 칸만 적용, 빈 칸은 장치 값 유지\n업데이트 완료 시 자동 저장, 연속 작업 시 모든 장치에 같은 값";
+            StatusText.Text = !typeOk ? $"대상 TYPE은 0~{ParamPreset.MaxType}" : bad.Count > 0 ? $"범위 밖 값: {string.Join(", ", bad.Take(6).Select(r => r.Name))}"
+                : "입력한 칸만 적용, 빈 칸은 장치 값 유지\n업데이트 완료 시 " + (type is int tt ? $"TYPE {tt} 장치에만 자동 저장, 다른 TYPE은 펌웨어만" : "모든 TYPE 장치에 자동 저장");
             StatusText.SetResourceReference(TextBlock.ForegroundProperty,
-                bad.Count > 0 ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
+                bad.Count > 0 || !typeOk ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
             return;
         }
         bool editable = !_busy && !_broken && _session.CanWrite;
@@ -244,7 +263,7 @@ public partial class ParameterWindow : Window
 
     private async void OnSave(object sender, RoutedEventArgs e)
     {
-        if (_busy || _broken || _rows.Any(r => r.State == ParamState.Invalid)) return;
+        if (_busy || _broken || _rows.Any(r => r.State == ParamState.Invalid) || !TypeValid(out _)) return;
         if (_session is not ParameterSession session)
         {
             NewPreset = EnteredPreset();
@@ -261,8 +280,10 @@ public partial class ParameterWindow : Window
         const int show = 12;
         string list = string.Join("\n", plan.Changed.Take(show).Select(d => $"{d.Name}: 현재 {Text(d, before)}, 새 값 {Text(d, plan.Words)}"))
                       + (plan.Changed.Count > show ? $"\n외 {plan.Changed.Count - show}개" : "");
+        // 다른 AGV의 백업을 불러오면 ID까지 바뀜: 같은 ID가 두 대가 되지 않게 목록과 따로 맨 위에
+        string idNote = plan.Changed.Any(d => d.Addr == AgvIdentity.IdAddr) ? $"AGV ID 변경: {IdChange(before, plan.Words)}\n\n" : "";
         if (!ConfirmDialog.Show(this, "장치 저장 확인",
-                $"{list}\n\n저장 전 현재 값 자동 백업"
+                $"{idNote}{list}\n\n저장 전 현재 값 자동 백업"
                 + (legacyBad.Length > 0 ? $"\n{legacyBad}: 레거시 앱 범위 밖, 레거시 펌웨어로 되돌리면 파라미터 전체 초기화" : ""),
                 "장치에 저장", "취소")) return;
 
@@ -287,7 +308,9 @@ public partial class ParameterWindow : Window
             _words = await Task.Run(() => session.Write(before, plan.Words));
             SavedCount++;
             SaveFailed = false;
-            string changes = string.Join(", ", plan.Changed.Select(d => $"{d.Name} {Text(d, before)}에서 {Text(d, plan.Words)}"));
+            var saved = plan.Changed.Select(d => $"{d.Name} {Text(d, before)}에서 {Text(d, plan.Words)}").ToList();
+            SavedChanges.AddRange(saved);
+            string changes = string.Join(", ", saved);
             _log(LogLevel.Info, $"파라미터 저장, 다시 읽어 확인: {changes}");
             message = $"{plan.Changed.Count}개 저장 완료, 다시 읽어 확인\n전원 다시 켠 후 적용";
             brush = "SystemFillColorSuccessBrush";
@@ -318,6 +341,9 @@ public partial class ParameterWindow : Window
         if (!_broken) ShowWords();
         Refresh(message, brush ?? "SystemFillColorCriticalBrush");
     }
+
+    private static string IdChange(ushort[] from, ushort[] to) =>
+        $"현재 {(from[AgvIdentity.IdAddr] == 0xFFFF ? "없음" : (short)from[AgvIdentity.IdAddr])}, 새 값 {(short)to[AgvIdentity.IdAddr]}";
 
     /// <summary>쓰기 전 장치 값을 백업 폴더에 저장하고 경로를 돌려줌</summary>
     public static string SaveBackup(ushort[] words)
@@ -352,8 +378,10 @@ public partial class ParameterWindow : Window
                 if (r.Def.InSum || r.Def.Allows((short)w[r.Def.Addr])) r.SetNew((short)w[r.Def.Addr]);
             _log(LogLevel.Info, $"파라미터 백업 불러오기: {dlg.FileName}");
             AgvIdentity a = AgvIdentity.Parse(w);
+            bool otherId = !Blank && Agv.Id != a.Id;
             if (_rows.All(r => r.State != ParamState.Invalid))
-                Refresh($"TYPE {a.Type} · ID {a.Id} 백업을 새 값으로 입력, 현재와 다른 값 {Pending}개\n저장 전까지 장치 변경 없음");
+                Refresh((otherId ? $"다른 AGV의 백업, 저장 시 AGV ID도 변경 ({IdChange(_words, w)})\n" : "") + $"TYPE {a.Type} · ID {a.Id} 백업을 새 값으로 입력, 현재와 다른 값 {Pending}개\n저장 전까지 장치 변경 없음",
+                    otherId ? "SystemFillColorCautionBrush" : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

@@ -26,22 +26,26 @@ public partial class MainWindow
     private bool EditPreset()
     {
         if (_countdown) StopCountdown();
+        if (_resumePort != null) SetIdle();     // 창이 떠 있는 동안 연속 작업이 다시 시작되지 않게
         // 처음 정할 때는 마지막으로 읽은 장치의 앱(레거시 / 새 앱) 이름과 범위로
-        ParamPreset start = _preset.Values.Count > 0 ? _preset : new ParamPreset(_settings.GetBool("ParamNewApp", false), _preset.Values);
+        ParamPreset start = _preset.Values.Count > 0 ? _preset : new ParamPreset(_settings.GetBool("ParamNewApp", false), _preset.Values,
+            _settings.GetInt("ParamType", -1) is >= 0 and <= ParamPreset.MaxType and int t ? t : null);
         var w = new ParameterWindow(start, AddLog) { Owner = this, FontFamily = FontFamily };
         FitWindow(w, "Param", 1200, 740, 720, 400);
         w.ShowDialog();
         if (w.NewPreset == null) return false;
         _preset = w.NewPreset;
         _settings.Set("ParamPreset", _preset.ToText());
-        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트시 자동 적용할 값: {string.Join(", ", _preset.Texts)}" : "업데이트시 자동 적용할 값 없음");
+        AddLog(LogLevel.Info, _preset.Values.Count > 0 ? $"업데이트시 자동 적용할 값: {PresetTarget}, {string.Join(", ", _preset.Texts)}" : "업데이트시 자동 적용할 값 없음");
         return true;
     }
+
+    private string PresetTarget => _preset.Type is int t ? $"TYPE {t}" : "모든 TYPE";
 
     private string PresetSummary(int max)
     {
         var t = _preset.Texts;
-        return t.Count == 0 ? "" : string.Join(", ", t.Take(max)) + (t.Count > max ? $" 외 {t.Count - max}개" : "");
+        return t.Count == 0 ? "" : $"{PresetTarget}: " + string.Join(", ", t.Take(max)) + (t.Count > max ? $" 외 {t.Count - max}개" : "");
     }
 
     private void SetParamAfter(bool on)
@@ -87,6 +91,12 @@ public partial class MainWindow
             if (!session.CanWrite) return Fail("파라미터 쓰기 미지원 로더");
             ushort[] words = await Task.Run(() => session.Read());
             agv = AgvIdentity.Parse(words);
+            // 초기 보드(값이 비어 있어 항상 실패)와 대상이 아닌 TYPE은 펌웨어만: 업데이트는 성공
+            if (preset.SkipReason(agv) is string skip)
+            {
+                AddLog(LogLevel.Warn, $"파라미터 미적용: {skip}");
+                return (true, agv, $"파라미터 미적용: {skip}", Csv.ParamsSkipped + skip);
+            }
             var (plan, problem) = preset.Check(words);
             if (plan == null) return Fail(problem!);
             if (plan.Changed.Count == 0)
@@ -125,7 +135,7 @@ public partial class MainWindow
     /// <summary>
     /// 연결된 커널로 EEPROM을 읽어 파라미터 창을 띄우고 닫힐 때까지 기다림. 통신 오류는 결과로 돌려줌
     /// </summary>
-    private async Task<(bool Ok, AgvIdentity? Agv, string Note)> EditParameters(ParameterSession session)
+    private async Task<(bool Ok, AgvIdentity? Agv, string Note, string Log)> EditParameters(ParameterSession session)
     {
         _editing = true;
         StartButton.IsEnabled = false;
@@ -140,7 +150,7 @@ public partial class MainWindow
         }
     }
 
-    private async Task<(bool Ok, AgvIdentity? Agv, string Note)> ShowParameters(ParameterSession session)
+    private async Task<(bool Ok, AgvIdentity? Agv, string Note, string Log)> ShowParameters(ParameterSession session)
     {
         ushort[] words;
         try
@@ -151,7 +161,7 @@ public partial class MainWindow
                                        or UnauthorizedAccessException or TimeoutException)
         {
             AddLog(LogLevel.Error, $"파라미터 읽기 실패: {ex.Message}");
-            return (false, null, "파라미터 읽기 실패, 장치 파라미터 변경 없음");
+            return (false, null, "파라미터 읽기 실패, 장치 파라미터 변경 없음", "");
         }
         _settings.Set("ParamNewApp", ParamTable.IsNewApp(words));
         _settings.Save();
@@ -162,7 +172,13 @@ public partial class MainWindow
         ShowAgv(w.Agv);
         string note = w.SaveFailed ? "파라미터 저장 실패, 전원 껐다 켠 뒤 값 확인"
             : w.SavedCount > 0 ? "파라미터 저장 완료" : "파라미터 변경 없음";
-        return (!w.SaveFailed, w.Agv, note);
+        // 저장을 누른 적이 없으면 기록할 것이 없음
+        string log = string.Join("; ", new[]
+        {
+            w.SaveFailed ? Csv.ParamsFailed + "일부만 저장됐을 가능성 있음" : "",
+            w.SavedChanges.Count > 0 ? $"파라미터 {w.SavedChanges.Count}개 변경: {string.Join(", ", w.SavedChanges)}" : "",
+        }.Where(t => t.Length > 0));
+        return (!w.SaveFailed, w.Agv, note, log);
     }
 
     /// <summary>펌웨어는 그대로 두고 파라미터만. .out 파일이 없어도 됨</summary>
@@ -187,6 +203,7 @@ public partial class MainWindow
         _session = null;
         _cts = new CancellationTokenSource();
         _running = true;
+        KeepAwake(true);
         SetRunningUi();
         _stepsShown = false;            // 지우기 · 쓰기 단계가 없는 작업
         UpdateStepVisibility();
@@ -215,7 +232,11 @@ public partial class MainWindow
             ct.ThrowIfCancellationRequested();
             SetState(IcoSync, "파라미터 수정 중", "파라미터 창을 닫을 때까지 전원 끄지 말 것, 케이블 빼지 말 것", null);
             Bar.Value = 1;
-            var (ok, _, note) = await EditParameters(_session!.Parameters());
+            var editStart = DateTime.UtcNow;
+            var (ok, agv, note, saved) = await EditParameters(_session!.Parameters());
+            if (saved.Length > 0)
+                AddResult(AppLog.History(port, "", 0, ok ? "ok" : "fail", 0, (DateTime.UtcNow - editStart).TotalSeconds, _session!.CurrentBaud,
+                    $"{Csv.ParamsOnly}; {saved}", agv));
             if (ok) ShowResult(true, "완료, 케이블 빼고 전원 다시 켜기", $"{note}, 펌웨어 변경 없음\n전원 끄기 전에는 바로 다시 수정 가능(Ctrl+E)");
             else ShowResult(false, "파라미터 작업 실패", $"{note}\n케이블 꽂은 채 장치 전원 껐다 켜고 파라미터 다시 읽기(Ctrl+E)");
         }
@@ -244,6 +265,7 @@ public partial class MainWindow
         {
             await CloseLink(link);
             _running = false;
+            KeepAwake(false);
             _lastFailed = false;        // 시작 버튼을 '다시 시도'로 바꾸지 않음 (그 버튼은 펌웨어 업데이트)
             _cts?.Dispose();
             _cts = null;

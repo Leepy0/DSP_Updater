@@ -133,7 +133,14 @@
                     <ColumnDefinition Width="240" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="DeviceText" Style="{StaticResource Title}" VerticalAlignment="Center" />
-                <TextBlock x:Name="NoteText" Grid.Column="1" Style="{StaticResource Caption}" Margin="16,0" VerticalAlignment="Center" />
+                <DockPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
+                    <StackPanel x:Name="TypePanel" Orientation="Horizontal" Margin="0,0,16,0" Visibility="Collapsed">
+                        <TextBlock Text="대상 TYPE" Style="{StaticResource Caption}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBox x:Name="TypeBox" Width="72" MinHeight="36" MaxLength="3" VerticalContentAlignment="Center" TextChanged="OnTypeChanged"
+                                 AutomationProperties.Name="대상 TYPE" ToolTip="다른 TYPE의 장치에는 적용 안 함, 비우면 모든 TYPE" />
+                    </StackPanel>
+                    <TextBlock x:Name="NoteText" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                </DockPanel>
                 <TextBlock Grid.Column="2" Text="검색" Style="{StaticResource Caption}" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <TextBox x:Name="Search" Grid.Column="3" MinHeight="36" VerticalContentAlignment="Center" TextChanged="OnSearch" PreviewKeyDown="OnSearchKey"
                          AutomationProperties.Name="파라미터 검색" ToolTip="표시 이름, 설명, 레거시 이름, 번호 검색 (Ctrl+F)&#x0a;Enter: 첫 번째 값으로 이동" />

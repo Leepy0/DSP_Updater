@@ -506,6 +506,10 @@
                         <TextBlock x:Name="DoneCount" Style="{StaticResource Title}" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="DoneFile" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="DoneNote" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                        <StackPanel x:Name="DoneWarn" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock Text="&#xEA39;" Style="{StaticResource Icon}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="DoneWarnText" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
                     </StackPanel>
                     <Button Width="40" MinHeight="40" Margin="0,8,8,0" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent" BorderThickness="0"
                             Click="OnToggleDoneList" AutomationProperties.Name="작업 완료 리스트 닫기" ToolTip="닫기">
@@ -548,8 +552,12 @@
                                     <TextBlock Grid.Column="1" Text="{Binding Id}" FontSize="12" FontWeight="SemiBold" />
                                     <TextBlock x:Name="AtText" Grid.Column="2" Text="{Binding AtText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     <TextBlock Grid.Column="3" Text="{Binding SecondsText}" FontSize="12" TextAlignment="Right" />
+                                    <TextBlock Grid.ColumnSpan="4" Text="{Binding Label}" Style="{StaticResource Caption}" />
                                 </Grid>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Erased">
+                                        <Setter TargetName="AtText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                         <Setter TargetName="AtText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                                     </DataTrigger>

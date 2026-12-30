@@ -35,6 +35,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
         {
             if (a.ExceptionObject is Exception ex) WriteErrorLog(ex);
+            AppLog.FlushForExit();
         };
         System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, a) =>
         {
@@ -84,6 +85,12 @@ public partial class App : Application
     {
         IsSessionEnding = true;
         base.OnSessionEnding(e);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        AppLog.FlushForExit();
+        base.OnExit(e);
     }
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

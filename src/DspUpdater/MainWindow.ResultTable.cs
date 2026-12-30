@@ -293,15 +293,20 @@ public partial class MainWindow
             uint? crc = scope.SelectedIndex == 0 ? _image?.Crc32 : null;
             var inRange = all.Where(r => (crc == null || r.Crc == crc) && r.At >= from && r.At <= to && (!okOnly || r.Result == "ok")).ToList();
             bool perAgv = mode.SelectedIndex == 0;
-            int unknown = 0;
+            int unknown = 0, erasedCount = 0;
             if (perAgv)
             {
+                // 지금 펌웨어가 없는 AGV는 '성공만'이어도 이전 성공 대신 그 기록을 맨 위에 표시
+                var erased = DoneList.ErasedNow(all.Select(r => r.ToDoneRecord()));
+                var erasedEntry = all.Where(r => r.FlashEmpty && r.AgvType is int t && r.AgvId is int i && erased.TryGetValue((t, i), out DoneRecord? d) && d.At == r.At)
+                    .GroupBy(r => (r.AgvType, r.AgvId)).ToDictionary(g => g.Key, g => g.Last());
+                inRange.RemoveAll(r => r.ParamsOnly);
                 unknown = inRange.Count(r => r.AgvType == null || r.AgvId == null);
                 rows = inRange.Where(r => r.AgvType != null && r.AgvId != null)
                     .GroupBy(r => (r.AgvType, r.AgvId))
                     .Select(g =>
                     {
-                        ResultEntry last = g.MaxBy(r => r.At)!;
+                        ResultEntry last = erasedEntry.GetValueOrDefault(g.Key) ?? g.MaxBy(r => r.At)!;
                         // 최근값과 평균 모두 실제로 쓴 기록만: 건너뛴 기록이 섞이면 짧게 보임
                         var wrote = g.Where(r => r.WriteSeconds != null).OrderBy(r => r.At).ToList();
                         return ToRow(last) with
@@ -310,7 +315,10 @@ public partial class MainWindow
                             AvgSeconds = Csv.AverageSeconds(wrote.Select(r => (r.WriteSeconds!.Value, r.WaitExcluded)).ToList()),
                         };
                     })
-                    .OrderBy(r => r.AgvType).ThenBy(r => r.AgvId).ToList();
+                    .Concat(erasedEntry.Where(e => (crc == null || e.Value.Crc == crc) && e.Value.At >= from && e.Value.At <= to
+                                                   && !inRange.Any(r => (r.AgvType, r.AgvId) == e.Key)).Select(e => ToRow(e.Value)))
+                    .OrderBy(r => !erasedEntry.ContainsKey((r.AgvType, r.AgvId))).ThenBy(r => r.AgvType).ThenBy(r => r.AgvId).ToList();
+                erasedCount = rows.Count(r => erasedEntry.ContainsKey((r.AgvType, r.AgvId)));
             }
             else
             {
@@ -325,13 +333,13 @@ public partial class MainWindow
             grid.ItemsSource = rows;
             ApplySort();
             count.Text = perAgv
-                ? $"AGV {rows.Count}대, 기록 {inRange.Count}건" + (unknown > 0 ? $" (TYPE, ID 미확인 {unknown}건 제외)" : "")
+                ? $"AGV {rows.Count}대, 기록 {inRange.Count}건" + (unknown > 0 ? $" (TYPE, ID 미확인 {unknown}건 제외)" : "") + (erasedCount > 0 ? $", 펌웨어 없는 AGV {erasedCount}대" : "")
                 : $"{rows.Count}건";
             if (crc != null && !all.Any(r => r.Crc == crc)) count.Text = "현재 파일 기록 없음, 이전 기록은 '모든 파일' 선택";
         }
 
         ResultTableRow ToRow(ResultEntry r) =>
-            new(r.At, r.ResultText, r.AgvType, r.AgvId, System.IO.Path.GetFileName(r.File), r.FileTime, r.Seconds, null,
+            new(r.At, r.ResultText, r.AgvType, r.AgvId, r.ParamsOnly ? "파라미터만 수정" : (r.FlashEmpty ? "펌웨어 없음, " : "") + System.IO.Path.GetFileName(r.File), r.FileTime, r.Seconds, null,
                 _image == null || r.Crc == 0 ? "" : r.Crc == _image.Crc32 ? "같음" : "다름",
                 FriendlyDetail(r));
 
@@ -384,11 +392,13 @@ public partial class MainWindow
     {
         string d = r.Detail;
         string prefix = "";
-        if (d.StartsWith(AppLog.FlashErased, StringComparison.Ordinal))
+        if (d.StartsWith(Csv.FlashErased, StringComparison.Ordinal))
         {
             prefix = "장치에 펌웨어 없음, ";
-            d = d[AppLog.FlashErased.Length..].TrimStart(';', ' ');
+            d = d[Csv.FlashErased.Length..].TrimStart(';', ' ');
         }
+        if (d.StartsWith(Csv.ParamsOnly, StringComparison.Ordinal)) d = d[Csv.ParamsOnly.Length..].TrimStart(';', ' ');
+        d = d.Replace(Csv.ParamsSkipped, "파라미터 미적용: ").Replace(Csv.ParamsFailed, "파라미터 적용 실패: ");
         int colon = d.IndexOf(": ", StringComparison.Ordinal);
         if (colon > 0 && Enum.TryParse(d[..colon], out UpdateStage st))
             d = $"{StageName(st)}: {d[(colon + 2)..]}";
