@@ -156,8 +156,8 @@ public partial class MainWindow : Window
     private void ShowInterrupted()
     {
         if (_interrupted is not ResultEntry r) return;
-        SetState(IcoError, "지난 작업 중단됨, 장치에 펌웨어 없음",
-            $"{r.AgvText}, {r.TimeText}, {Path.GetFileName(r.File)}\n케이블 꽂은 채 장치 전원 껐다 켜고 다시 업데이트", "SystemFillColorCriticalBrush");
+        SetState(IcoError, "작업 중단됨",
+            $"{r.AgvText}, {r.TimeText}, {Path.GetFileName(r.File)}\n장치에 펌웨어 없음, 케이블 꽂은 채 장치 전원 껐다 켜고 다시 업데이트", "SystemFillColorCriticalBrush");
     }
 
     // ───────────── 펌웨어 파일 ─────────────
