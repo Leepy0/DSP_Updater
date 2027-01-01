@@ -52,6 +52,7 @@ public sealed class LogWriter : IDisposable
         lock (_gate)
         {
             _queue.Add((path, line));
+            if (path == CsvPath) _csvAppended++;
             if (_queue.Count > MaxOther)
             {
                 int i = _queue.FindIndex(q => q.Path != CsvPath);
@@ -61,12 +62,24 @@ public sealed class LogWriter : IDisposable
         _wake.Set();
     }
 
-    /// <summary>머리줄부터 모든 CSV 줄. 파일을 읽을 수 없어도 보관 중인 줄은 돌려줌</summary>
+    private (long Length, DateTime Written, int Queued, long Appended)? _csvKey;
+    private IReadOnlyList<string>? _csvLines;
+    private long _csvAppended;
+
+    /// <summary>
+    /// 머리줄부터 모든 CSV 줄. 파일을 읽을 수 없어도 보관 중인 줄은 돌려줌.
+    /// 파일(크기 · 수정 시각)과 보관 중인 줄이 그대로면 앞서 읽은 목록을 그대로 돌려줌: 화면이 바뀔 때마다 전체를 다시 읽지 않게.
+    /// 돌려준 목록은 고치지 말 것
+    /// </summary>
     public IReadOnlyList<string> ReadCsv()
     {
         lock (_gate)
         {
+            // 읽기 전 상태를 열쇠로: 읽는 사이 파일이 바뀌면 다음에 다시 읽음
+            var key = CsvKey();
+            if (_csvLines != null && key == _csvKey) return _csvLines;
             List<string> lines;
+            bool read = true;
             try
             {
                 lines = File.Exists(CsvPath) ? ReadShared(CsvPath) : [];
@@ -74,11 +87,29 @@ public sealed class LogWriter : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 lines = [];
+                read = false;       // 잠긴 파일: 풀려도 크기와 시각은 그대로일 수 있으므로 기억하지 않음
             }
             if (lines.Count == 0) lines.Add(_header);
             lines.AddRange(_queue.Where(q => q.Path == CsvPath).Select(q => q.Line));
+            _csvKey = read ? key : null;
+            _csvLines = read ? lines : null;
             return lines;
         }
+    }
+
+    private (long, DateTime, int, long) CsvKey()
+    {
+        long length = -1;
+        DateTime written = default;
+        try
+        {
+            var fi = new FileInfo(CsvPath);
+            if (fi.Exists) (length, written) = (fi.Length, fi.LastWriteTimeUtc);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return (length, written, _queue.Count(q => q.Path == CsvPath), _csvAppended);
     }
 
     /// <summary>지금 쓸 수 있는 것을 모두 씀. 남은 것이 없으면 true</summary>

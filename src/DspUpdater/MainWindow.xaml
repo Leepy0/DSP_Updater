@@ -106,9 +106,9 @@
                                   ToolTip="모든 보드에서 사용 가능" />
                         <MenuItem x:Name="Baud230" Header="_230,400 bps" IsCheckable="True" Click="OnBaudMenu" Tag="230400"
                                   ToolTip="보드 RS232 트랜시버 지원 필요, 실패 시 115,200 bps로 진행" />
-                        <MenuItem x:Name="Baud460" Header="_460,800 bps (기본)" IsCheckable="True" Click="OnBaudMenu" Tag="460800"
+                        <MenuItem x:Name="Baud460" Header="_460,800 bps" IsCheckable="True" Click="OnBaudMenu" Tag="460800"
                                   ToolTip="보드 RS232 트랜시버 지원 필요, 실패 시 115,200 bps로 진행" />
-                        <MenuItem x:Name="Baud625" Header="_625,000 bps" IsCheckable="True" Click="OnBaudMenu" Tag="625000"
+                        <MenuItem x:Name="Baud625" Header="_625,000 bps (기본)" IsCheckable="True" Click="OnBaudMenu" Tag="625000"
                                   ToolTip="보드와 USB 변환기 지원 필요, 실패 시 460,800 또는 115,200 bps로 진행" />
                     </MenuItem>
                     <MenuItem Header="화면 테마(_T)">
@@ -116,6 +116,8 @@
                         <MenuItem x:Name="ThemeLight" Header="밝게(_L)" IsCheckable="True" Click="OnThemeMenu" Tag="Light" />
                         <MenuItem x:Name="ThemeDark" Header="어둡게(_D)" IsCheckable="True" Click="OnThemeMenu" Tag="Dark" />
                     </MenuItem>
+                    <MenuItem x:Name="SoundMenu" Header="알림 소리(_N)" IsCheckable="True" Click="OnSoundMenu"
+                              ToolTip="성공은 높은 소리 한 번, 실패와 정지는 낮은 소리 두 번" />
                     <Separator />
                     <MenuItem x:Name="AdvancedMenu" Header="고급 설정(_A)…" Click="OnAdvanced" />
                 </MenuItem>
@@ -164,6 +166,9 @@
                         <TextBlock x:Name="DevicePillText" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
+                <!-- FTDI 변환기의 지연 시간이 기본값(16 ms)처럼 클 때만 보임: 누르면 줄이는 방법 -->
+                <Button x:Name="LatencyLink" Style="{StaticResource LinkButton}" Margin="8,0,0,0" Visibility="Collapsed" Click="OnLatencyHelp"
+                        ToolTip="USB 변환기 지연 시간 줄이는 방법" />
             </StackPanel>
         </Grid>
 
@@ -334,6 +339,8 @@
                     <RowDefinition Height="*" MinHeight="48" />
                 </Grid.RowDefinitions>
 
+                <!-- 결과와 정지 화면에서는 바탕을 상태 색으로 옅게 칠함 (화면에서 떨어져 있어도 성공과 실패가 구분되게). 평소에는 바탕색 없음 -->
+                <Border x:Name="StateBack">
                 <StackPanel x:Name="StatePanel" Margin="{StaticResource PanePadding}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -343,7 +350,13 @@
                         <TextBlock x:Name="StateIcon" Style="{StaticResource Icon}" FontSize="28" Margin="0,4,12,0" VerticalAlignment="Top" />
                         <StackPanel Grid.Column="1">
                             <TextBlock x:Name="StateText" Style="{StaticResource Display}" />
-                            <TextBlock x:Name="StateDetail" Style="{StaticResource Body}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0" />
+                            <!-- 안내는 작업자가 따라 하는 내용이라 기본 글자색, 참고 내용(직전 장치 결과)만 아래에 옅게.
+                                 줄 수가 달라도 아래 진행 막대와 지표가 움직이지 않게 세 줄 높이를 잡아 둠 (작은 창에서는 풀어 줌) -->
+                            <StackPanel x:Name="StateDetailBox" MinHeight="60" Margin="0,4,0,0">
+                                <TextBlock x:Name="StateDetail" Style="{StaticResource Body}" />
+                                <TextBlock x:Name="StateNote" Style="{StaticResource Caption}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                           Visibility="Collapsed" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                     <ProgressBar x:Name="Bar" Height="8" Margin="0,16,0,12" Maximum="1" />
@@ -436,6 +449,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
+                </Border>
 
                 <Border Grid.Row="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
 

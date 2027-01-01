@@ -92,9 +92,29 @@ public static class AppLog
     /// <summary>최근 결과 (오래된 것부터, 아직 못 쓴 결과 포함). 재실행 때 메인 기록에 다시 표시</summary>
     public static IReadOnlyList<ResultEntry> Recent(int max)
     {
+        IReadOnlyList<ResultEntry> all = All();
+        return max >= all.Count ? all : all.Skip(all.Count - max).ToList();
+    }
+
+    private static readonly object ParseGate = new();
+    private static IReadOnlyList<string>? _parsedFrom;
+    private static IReadOnlyList<ResultEntry> _parsed = [];
+
+    /// <summary>
+    /// 모든 결과 (오래된 것부터). 기록이 그대로면 LogWriter가 같은 줄 목록을 돌려주므로 앞서 해석한 것을 다시 씀:
+    /// 대기 화면으로 돌아올 때마다 history.csv 전체를 여러 번 읽고 해석하지 않게
+    /// </summary>
+    private static IReadOnlyList<ResultEntry> All()
+    {
         IReadOnlyList<string> lines = Writer.ReadCsv();
-        string[] head = Csv.Split(lines[0].TrimStart('\uFEFF'));
-        return lines.Skip(Math.Max(1, lines.Count - max)).Select(l => Parse(head, l)).OfType<ResultEntry>().ToList();
+        lock (ParseGate)
+        {
+            if (ReferenceEquals(lines, _parsedFrom)) return _parsed;
+            string[] head = Csv.Split(lines[0].TrimStart('\uFEFF'));
+            _parsed = lines.Skip(1).Select(l => Parse(head, l)).OfType<ResultEntry>().ToList();
+            _parsedFrom = lines;
+            return _parsed;
+        }
     }
 
     private static ResultEntry? Parse(string[] head, string line)
@@ -125,7 +145,17 @@ public static class AppLog
             .Select(r => r.AgvType).OfType<int>().Distinct().ToArray();
 
     /// <summary>이 펌웨어(CRC32)의 성공 · 실패 건수 (취소와 연결 전 실패 제외, 전체 기간)</summary>
-    public static (int Ok, int Fail) CountFirmware(uint crc) => Csv.CountFirmware(Writer.ReadCsv(), crc);
+    public static (int Ok, int Fail) CountFirmware(uint crc)
+    {
+        int ok = 0, fail = 0;
+        foreach (ResultEntry r in All())
+        {
+            if (r.Crc != crc) continue;
+            if (r.Result == "ok") ok++;
+            else if (r.Result == "fail" && !Csv.NotConnected(r.Detail)) fail++;
+        }
+        return (ok, fail);
+    }
 
     /// <summary>
     /// 이 펌웨어를 이 통신 속도로 쓴 평균 시간(초), 기록이 없으면 null. 예상 시간에 쓰므로 대기 시간이 섞인 옛 기록과
@@ -156,6 +186,27 @@ public sealed record ResultEntry(DateTime At, string Result, string File, DateTi
 
     /// <summary>업데이트 뒤 바뀐 파라미터 이름 (바뀐 것이 없으면 null)</summary>
     public string? ParamText => Csv.ParamNote(Detail);
+
+    /// <summary>실패한 단계와 이유 (메인 기록의 둘째 줄). 실패가 아니거나 남은 내용이 없으면 null</summary>
+    public string? FailText
+    {
+        get
+        {
+            if (Result != "fail") return null;
+            string d = Detail;
+            if (d.StartsWith(Csv.FlashErased, StringComparison.Ordinal)) d = d[Csv.FlashErased.Length..].TrimStart(';', ' ');
+            if (d.StartsWith(Csv.ParamsOnly, StringComparison.Ordinal)) d = d[Csv.ParamsOnly.Length..].TrimStart(';', ' ');
+            int pf = d.IndexOf(Csv.ParamsFailed, StringComparison.Ordinal);
+            if (pf >= 0) return "파라미터 적용 실패: " + d[(pf + Csv.ParamsFailed.Length)..];
+            int colon = d.IndexOf(": ", StringComparison.Ordinal);
+            if (colon == 0) d = "포트 열기: " + d[2..];        // 포트를 못 열면 단계가 비어 있음
+            else if (colon > 0 && Enum.TryParse(d[..colon], out UpdateStage st)) d = $"{MainWindow.StageName(st)}: {d[(colon + 2)..]}";
+            return d.Length > 0 ? d : null;
+        }
+    }
+
+    /// <summary>메인 기록의 둘째 줄: 실패면 이유, 아니면 바뀐 파라미터. 없으면 null</summary>
+    public string? NoteText => FailText ?? ParamText;
 
     public string TimeText => At.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
     public string ResultText => Result switch { "ok" => "성공", "fail" => "실패", "cancel" => "취소", _ => Result };

@@ -230,6 +230,7 @@ public partial class MainWindow
                 session.AgvRead += a => Dispatcher.InvokeAsync(() => ShowAgv(a));
                 session.Connect(ct);
             });
+            KeepLoweredRomBaud();
             ct.ThrowIfCancellationRequested();
             SetState(IcoSync, "파라미터 수정 중", "파라미터 창을 닫을 때까지 전원 끄지 말 것, 케이블 빼지 말 것", null);
             Bar.Value = 1;
@@ -249,11 +250,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is LinkException or DeviceException or InvalidOperationException or InvalidDataException
                                        or IOException or UnauthorizedAccessException or TimeoutException or ArgumentException)
         {
-            if (_session?.Stage == UpdateStage.LoadStage1 && !_romStepwise)
-            {
-                _romStepwise = true;
-                AddLog(LogLevel.Warn, "다음 시도부터 1단 로더를 한 바이트씩 확인하며 전송");
-            }
+            LowerRomAfterFailure(ex, opt);
             AddLog(LogLevel.Error, ex is LinkException { Detail: string d } ? $"{ex.Message} ({d})" : ex.Message);
             ShowLinkFailure(ex, opened);
             var (what, fix) = Explain(ex, port, opened, touched: false);

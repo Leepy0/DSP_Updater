@@ -90,7 +90,7 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각), 파라미터를 적용했으면 둘째 줄에 바뀐 이름. 펌웨어가 바뀌면 구분선 -->
+        <!-- 메인 결과 기록 한 줄: 시각 · 결과 · AGV TYPE·ID · .out 이름(파일 시각), 둘째 줄에 실패한 단계와 이유 또는 바뀐 파라미터 이름. 펌웨어가 바뀌면 구분선 -->
         <DataTemplate x:Key="ResultRowTemplate">
             <Grid>
                 <Grid x:Name="Sep" Visibility="Collapsed" Margin="0,8,0,4">
@@ -124,8 +124,8 @@
                     <TextBlock Grid.Column="3" Text="{Binding Entry.AgvText}" FontSize="12" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Column="4" Text="{Binding Entry.FileText}" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Entry.File}" />
-                    <TextBlock x:Name="Params" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" Text="{Binding Entry.ParamText}" FontSize="12" Margin="0,4,0,0"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.ParamText}" />
+                    <TextBlock x:Name="Params" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" Text="{Binding Entry.NoteText}" FontSize="12" Margin="0,4,0,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.NoteText}" />
                 </Grid>
             </Grid>
             <DataTemplate.Triggers>
@@ -134,7 +134,7 @@
                     <Setter TargetName="TimeText" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                     <Setter TargetName="Params" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Entry.ParamText}" Value="{x:Null}">
+                <DataTrigger Binding="{Binding Entry.NoteText}" Value="{x:Null}">
                     <Setter TargetName="Params" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsSeparator}" Value="True">
@@ -146,6 +146,8 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Entry.Result}" Value="fail">
                     <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <!-- 실패 이유는 읽고 조치할 내용이라 기본 글자색 -->
+                    <Setter TargetName="Params" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Entry.Result}" Value="cancel">
                     <Setter TargetName="ResIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />

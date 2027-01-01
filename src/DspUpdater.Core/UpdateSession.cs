@@ -45,6 +45,12 @@ public sealed record UpdateOptions
 
     /// <summary>지우기 응답이 끊겼을 때 커널이 다시 응답하기를 기다리는 시간 (지우기 중 전원 차단 방지)</summary>
     public int EraseRecoverSeconds { get; init; } = 30;
+
+    /// <summary>
+    /// 지울 섹터를 명령 하나로 지움 (시험용, 기본은 섹터마다 한 명령). Flash API는 마스크에 든 섹터를 D부터 A 순서로 지우므로
+    /// 진입점 섹터가 마지막인 것은 같음. 지우는 동안에는 섹터 단위 진행 표시와 취소가 없음
+    /// </summary>
+    public bool EraseTogether { get; init; }
 }
 
 public sealed record UpdateProgress(UpdateStage Stage, double Overall, double StageFraction, string Message, int Baud,
@@ -118,6 +124,9 @@ public sealed class UpdateSession
 
     /// <summary>지금(또는 실패한) 단계</summary>
     public UpdateStage Stage => _stage;
+
+    /// <summary>이번 연결에서 ROM 부트로 1단 로더까지 올림 (돌고 있던 커널에 이어 붙은 것이 아님)</summary>
+    public bool LoadedFromRom { get; private set; }
 
     /// <summary>EEPROM에서 읽은 AGV TYPE·ID (읽기 전이거나 실패하면 null)</summary>
     public AgvIdentity? Agv { get; private set; }
@@ -221,6 +230,7 @@ public sealed class UpdateSession
         Report(1, "업데이트 완료");
         TimeSpan elapsed = _sw.Elapsed - ExcludedWait;
         Log(LogLevel.Info, $"완료: {elapsed.TotalSeconds:0.0}초, {_link.BaudRate} bps, 재전송 {_dev.Retries}회, CRC32 0x{_image.Crc32:X8}");
+        Log(LogLevel.Info, $"구간별 시간: {StageTimesText(_stageTimes, _compareTime)}");
         return new UpdateResult(elapsed, _link.BaudRate, _dev.Retries, _image.Crc32, programmed, _stageTimes, _opt.TargetBaud, Agv,
                                 EraseSectors);
     }
@@ -261,7 +271,7 @@ public sealed class UpdateSession
     /// <summary>true면 ROM이 아니라 앞 작업에서 올린 커널이 응답함 (링크는 그 보율로 맞춰 둠)</summary>
     private bool WaitDevice(CancellationToken ct)
     {
-        Begin(UpdateStage.WaitDevice, "장치 응답 대기 중");
+        Begin(UpdateStage.WaitDevice, HintWaiting);
         _link.SetBaud(_opt.RomBaud);
         var sw = Stopwatch.StartNew();
         int noise = 0;              // ROM 응답이 아닌 데이터를 받은 횟수: 장치는 켜졌지만 SCI 부트가 아님
@@ -330,16 +340,21 @@ public sealed class UpdateSession
                     : $"3초 동안 'A'에 맞는 응답 없음 ({_opt.RomBaud} bps, 받은 바이트 {Convert.ToHexString(received.ToArray())})");
             }
             string hint = noise >= 3 && t - noiseSince >= 3      // 앱이 스스로 업데이트 모드로 가는 시간은 기다려 줌
-                ? "업데이트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기"
+                ? HintNotBootMode
                 : noise == 0 && t >= 3        // 전원이 먼저 켜져 있으면 바로 응답함. 기다리는 중에 전원을 껐다 켜도 이어서 연결됨
-                    ? "응답 없으면 케이블 꽂은 채 장치 전원 껐다 켜기"
-                    : "장치 응답 대기 중";
+                    ? HintNoResponse
+                    : HintWaiting;
             Report(0, hint);
         }
         _link.DiscardInput();
         Log(LogLevel.Info, $"ROM 부트로더 응답 ({_opt.RomBaud} bps)");
         return false;
     }
+
+    /// <summary>장치를 기다리는 동안의 안내 (화면이 어느 안내인지 가려서 보여 줄 수 있게 공개)</summary>
+    public const string HintWaiting = "장치 응답 대기 중";
+    public const string HintNoResponse = "응답 없으면 케이블 꽂은 채 장치 전원 껐다 켜기";
+    public const string HintNotBootMode = "업데이트 모드 아님, 케이블 꽂은 채 장치 전원 껐다 켜기";
 
     /// <summary>부트 테이블 첫 바이트 (키 0x08AA의 하위)</summary>
     private const byte BootKeyLow = 0xAA;
@@ -483,6 +498,7 @@ public sealed class UpdateSession
         var sw = Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < 2000 && ready != 0xC3) ready = _link.ReadByte(200);
         if (ready != 0xC3) Log(LogLevel.Warn, $"1단 로더 시작 신호(0xC3) 못 받음, {_opt.SafeBaud} bps로 확인");
+        LoadedFromRom = true;
         Log(LogLevel.Info, $"1단 로더 실행 ({stream.Length} 바이트, {Elapsed(UpdateStage.LoadStage1):0.0}초)");
     }
 
@@ -675,6 +691,7 @@ public sealed class UpdateSession
     private int[] PlanErase(int[] candidates, CancellationToken ct)
     {
         Begin(UpdateStage.Erase, "장치 플래시와 비교 중");
+        TimeSpan began = _sw.Elapsed;
         var differ = new List<int>();
         foreach (int s in candidates)
         {
@@ -685,6 +702,7 @@ public sealed class UpdateSession
             if (actual != expected) differ.Add(s);
             Log(LogLevel.Info, $"섹터 {name}: {(actual != expected ? "다름" : _opt.RewriteAll ? "같음, 다시 씀" : "같음, 건너뜀")}");
         }
+        _compareTime = _sw.Elapsed - began;
         if (_opt.RewriteAll) return candidates;
         if (differ.Count == 0) return [];
         const int a = 3;
@@ -709,38 +727,44 @@ public sealed class UpdateSession
     /// </summary>
     private void Erase(int[] sectors, CancellationToken ct)
     {
-        for (int i = 0; i < sectors.Length; i++)
+        // 기본은 섹터마다 한 명령. 시험용 설정이면 지울 섹터를 한 명령으로 (Flash API가 마스크의 섹터를 D부터 A 순서로 지움)
+        int[][] groups = _opt.EraseTogether && sectors.Length > 1 ? [sectors] : sectors.Select(x => new[] { x }).ToArray();
+        int done = 0;
+        foreach (int[] g in groups)
         {
             ct.ThrowIfCancellationRequested();
-            var (name, _, mask) = F2808.Sectors[sectors[i]];
+            ushort mask = (ushort)g.Aggregate(0, (m, x) => m | F2808.Sectors[x].Mask);
+            string name = string.Join(", ", g.Select(x => F2808.Sectors[x].Name));
+            int timeout = _opt.EraseTimeoutMs * g.Length, hold = EraseHoldSeconds * g.Length;
             if (!FlashTouched) BeforeErase?.Invoke();
             FlashTouched = true;     // 보고보다 먼저: 지우는 동안 화면에 전원 차단 금지 경고가 떠 있어야 함
-            Report((double)i / sectors.Length, $"섹터 {name} 지우는 중 ({i + 1}/{sectors.Length})");
+            Report((double)done / sectors.Length, g.Length > 1 ? $"섹터 {name} 지우는 중" : $"섹터 {name} 지우는 중 ({done + 1}/{sectors.Length})");
             var t = Stopwatch.StartNew();
             try
             {
-                _dev.Erase(mask, _opt.EraseTimeoutMs, CancellationToken.None);
+                _dev.Erase(mask, timeout, CancellationToken.None);
             }
             catch (IOException io)
             {
                 // USB-시리얼이 빠지면 커널 응답을 확인할 수 없음: 장치는 아직 지우는 중일 수 있으므로 바로 전원을 끄라고 하지 않음
                 Log(LogLevel.Error, $"섹터 {name} 지우는 중 COM 포트 끊김 ({io.Message})");
                 throw new LinkException("지우는 중 USB 변환기 분리됨, 장치는 아직 지우는 중일 수 있음",
-                    $"{EraseHoldSeconds}초 동안 장치 전원 끄지 말 것\n그다음 변환기 다시 꽂고, 장치 전원 껐다 켜고 다시 시도 (F5)", io.Message)
-                    { HoldPowerSeconds = EraseHoldSeconds };
+                    $"{hold}초 동안 장치 전원 끄지 말 것\n그다음 변환기 다시 꽂고, 장치 전원 껐다 켜고 다시 시도 (F5)", io.Message)
+                    { HoldPowerSeconds = hold };
             }
             catch (LinkException le)
             {
                 Log(LogLevel.Error, $"섹터 {name} 지우기 응답 없음 ({le.Message}), 커널 응답 대기");
-                if (!WaitKernelAlive(name)) throw;
+                if (!WaitKernelAlive(name, g.Length)) throw;
                 Log(LogLevel.Warn, $"커널 응답 확인, 섹터 {name} 다시 지움");
-                _dev.Erase(mask, _opt.EraseTimeoutMs, CancellationToken.None);
+                _dev.Erase(mask, timeout, CancellationToken.None);
             }
             catch (DeviceException de) when (de.CsmLocked)
             {
                 throw new LinkException("CSM 암호로 장치 잠김, 지우기 불가",
                     "장치 전원 껐다 켜기, JTAG로 CSM 상태 확인 필요", de.Message);
             }
+            done += g.Length;
             Log(LogLevel.Info, $"섹터 {name} 지움 {t.Elapsed.TotalSeconds:0.00}초");
         }
     }
@@ -749,12 +773,14 @@ public sealed class UpdateSession
     public const int EraseHoldSeconds = 20;
 
     /// <summary>지우기 응답이 끊겼을 때: 장치가 아직 지우는 중일 수 있으므로 전원을 끄라고 하기 전에 커널이 돌아오는지 확인</summary>
-    private bool WaitKernelAlive(char sector)
+    /// <param name="count">한 명령으로 지우던 섹터 수 (그만큼 오래 기다림)</param>
+    private bool WaitKernelAlive(string sector, int count)
     {
         var sw = Stopwatch.StartNew();
-        while (sw.Elapsed.TotalSeconds < _opt.EraseRecoverSeconds)
+        int limit = _opt.EraseRecoverSeconds * count;
+        while (sw.Elapsed.TotalSeconds < limit)
         {
-            Report(0, $"섹터 {sector} 지우기 응답 대기 중, 전원 끄지 말 것 ({_opt.EraseRecoverSeconds - (int)sw.Elapsed.TotalSeconds}초)");
+            Report(0, $"섹터 {sector} 지우기 응답 대기 중, 전원 끄지 말 것 ({limit - (int)sw.Elapsed.TotalSeconds}초)");
             try
             {
                 var (role, _, _) = _dev.Ping(500, 0, CancellationToken.None);
@@ -899,6 +925,37 @@ public sealed class UpdateSession
         if (_weights.Count == 0)
             Estimate(PlanChunks().Sum(c => c.Words.Length), CandidateSectors().Count);
         return _weights.Where(kv => kv.Key != UpdateStage.WaitDevice).Sum(kv => kv.Value);
+    }
+
+    private TimeSpan _compareTime;      // 지우기 단계 가운데 장치 플래시와 비교한 시간
+
+    /// <summary>
+    /// 상세 로그에 남기는 구간별 시간. 지우기 단계는 비교(장치 CRC)와 지우기로 나눔.
+    /// 장치 대기에는 사람이 케이블을 꽂고 전원을 켜는 시간이 들어 있음
+    /// </summary>
+    public static string StageTimesText(IReadOnlyDictionary<UpdateStage, TimeSpan> times, TimeSpan compare)
+    {
+        var parts = new List<string>();
+        void Add(string name, TimeSpan t) => parts.Add($"{name} {Math.Max(0, t.TotalSeconds):0.0}초");
+        foreach (UpdateStage s in Enum.GetValues<UpdateStage>())
+        {
+            if (!times.TryGetValue(s, out TimeSpan t)) continue;
+            switch (s)
+            {
+                case UpdateStage.WaitDevice: Add("장치 대기", t); break;
+                case UpdateStage.LoadStage1: Add("1단 로더", t); break;
+                case UpdateStage.SwitchBaud: Add("속도 전환", t); break;
+                case UpdateStage.LoadKernel: Add("커널", t); break;
+                case UpdateStage.Erase:
+                    Add("비교", compare);
+                    Add("지우기", t - compare);
+                    break;
+                case UpdateStage.Program: Add("쓰기", t); break;
+                case UpdateStage.Verify: Add("검증", t); break;
+                case UpdateStage.Finalize: Add("마무리", t); break;
+            }
+        }
+        return string.Join(" · ", parts);
     }
 
     private void Begin(UpdateStage stage, string message)

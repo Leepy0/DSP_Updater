@@ -37,6 +37,12 @@ public static class F2808
 
     public static double SysclkMHz(double oscMHz, int div) => oscMHz * div / 2;
 
+    /// <summary>
+    /// ROM SCI 부트가 이 보율에 맞출 때의 오차(%). 리셋 직후에는 PLL을 쓰지 않아 SYSCLK = OSCCLK / 2, LSPCLK = SYSCLK / 4.
+    /// 20 MHz에서는 19,200과 38,400 모두 +1.7%이지만, 16 MHz의 38,400처럼 나눗수가 작으면 오차가 커짐
+    /// </summary>
+    public static double RomBaudErrorPct(double oscMHz, int baud) => Brr(oscMHz * 1e6 / 8, baud).ErrorPct;
+
     /// <summary>BRR = LSPCLK / (8 × baud) − 1. 실제 보율과 오차(%)</summary>
     public static (ushort Brr, double Actual, double ErrorPct) Brr(double lspclkHz, int baud)
     {

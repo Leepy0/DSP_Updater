@@ -21,6 +21,11 @@ public sealed record PortInfo(string Name, string Description)
 
     public static bool DemoEnabled => Environment.GetEnvironmentVariable("DSPU_DEMO") == "1";
 
+    public const string DemoDescription = "시연용 가상 장치";
+
+    /// <summary>포트 이름만 (빠름). 장치 설명은 Enumerate가 WMI로 읽음</summary>
+    public static string[] Names() => DemoEnabled ? [.. SerialPortLink.PortNames(), DemoPort] : SerialPortLink.PortNames();
+
     /// <summary>포트 목록 + WMI 장치 이름. WMI가 실패하면 이름만. UI 스레드 밖에서 호출</summary>
     public static IReadOnlyList<PortInfo> Enumerate()
     {
@@ -45,7 +50,7 @@ public sealed record PortInfo(string Name, string Description)
             // 설명 없이 이름만
         }
         var list = names.Select(n => new PortInfo(n, desc.TryGetValue(n, out string? d) ? d : "")).ToList();
-        if (DemoEnabled) list.Add(new PortInfo(DemoPort, "시연용 가상 장치"));
+        if (DemoEnabled) list.Add(new PortInfo(DemoPort, DemoDescription));
         return list;
     }
 }
