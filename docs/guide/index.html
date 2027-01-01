@@ -28,7 +28,7 @@ nav a{display:flex;align-items:center;min-height:44px;padding:0 18px;border:1px 
 nav a:hover{background:#ffc814;color:#101418}
 nav a:focus-visible{outline-color:#1257c0}
 small a{color:inherit}
-.pair{gap:28px}.pair li{position:relative}.pair li+li::before{content:"";position:absolute;z-index:1;left:-14px;top:40%;width:72px;height:72px;transform:translate(-50%,-50%);border-radius:50%;border:4px solid var(--bg);background:#ffc814 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101418' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6'/%3E%3C/svg%3E") center/40px no-repeat}
+.pair{gap:28px}.pair li{position:relative}.pair li:nth-child(2)::before{content:"";position:absolute;z-index:1;left:-14px;top:40%;width:54px;height:54px;transform:translate(-50%,-50%);border-radius:50%;border:4px solid var(--bg);background:#ffc814 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101418' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6'/%3E%3C/svg%3E") center/30px no-repeat}
 .new{display:flex;align-items:center;gap:14px;margin:20px 0 0;padding:14px 18px;border:1px solid var(--line);border-radius:10px;font-size:20px;font-weight:700}.new img{width:44px;height:44px;border:0;border-radius:0}
 table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:18px;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
 th,td{padding:13px 14px;border:1px solid var(--line);text-align:center}
@@ -42,51 +42,52 @@ tbody tr:first-child b{font-size:26px}
 small{display:block;margin-top:20px;font-size:14px;opacity:.75}
 @media(min-width:900px){.four{grid-template-columns:repeat(4,minmax(0,1fr))}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.five{grid-template-columns:repeat(6,minmax(0,1fr))}.five li{grid-column:span 2}.five li:nth-child(n+4){grid-column:span 3}}
 @media(min-width:561px) and (max-width:899px){.five li:last-child,.three li:last-child:nth-child(odd){grid-column:span 2}}
-@media(max-width:560px){.pair li+li::before{left:88%;top:-14px;width:60px;height:60px;transform:translate(-50%,-50%) rotate(90deg)}.new{font-size:17px}table{font-size:14px}th,td{padding:10px 5px}tr>:first-child{width:21%}thead th{font-size:14px}tbody tr:first-child b{font-size:18px}ol,ul{grid-template-columns:minmax(0,1fr)}.get a{width:100%;justify-content:center}}
+@media(max-width:560px){.pair li:nth-child(2)::before{left:88%;top:-14px;width:60px;height:60px;transform:translate(-50%,-50%) rotate(90deg)}.new{font-size:17px}table{font-size:14px}th,td{padding:10px 5px}tr>:first-child{width:21%}thead th{font-size:14px}tbody tr:first-child b{font-size:18px}ol,ul{grid-template-columns:minmax(0,1fr)}.get a{width:100%;justify-content:center}}
 </style></head><body>
-<header><video id="v" src="guide.mp4?v=1225a" poster="poster.jpg?v=1225a" muted loop playsinline controls preload="auto" aria-label="사용법 강의 영상, 14.5초"></video></header>
+<header><video id="v" src="guide.mp4?v=0101a" poster="poster.jpg?v=0101a" muted loop playsinline controls preload="auto" aria-label="사용법 강의 영상, 12.6초"></video></header>
 <div class="get"><div><h1>DSP Updater 사용법</h1>
 <a href="https://github.com/Leepy0/DSP_Updater/releases/latest/download/DspUpdater.exe" target="_blank" rel="noopener"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3v13M7 11l6 6 6-6M4 23h18"/></svg>최신 버전 받기</a></div></div>
 <nav><a href="#update">업데이트</a><a href="#batch">연속 작업</a><a href="#parameters">파라미터</a><a href="#more">기록</a><a href="#compare">비교</a></nav>
 <main>
 <h2 id="install">설치</h2>
 <ol class="four">
-<li><img src="install-1.webp?v=1225a" width="1200" height="900" alt="받은 파일 DspUpdater.exe 열기"></li>
-<li><img src="install-2.webp?v=1225a" width="1200" height="900" alt="Windows의 PC 보호 창, 추가 정보 선택"></li>
-<li><img src="install-3.webp?v=1225a" width="1200" height="900" alt="앱 이름 DspUpdater.exe 확인, 실행 선택"></li>
-<li><img src="install-4.webp?v=1225a" width="1200" height="900" alt="첫 실행 시 펌웨어 폴더 선택"></li>
+<li><img src="install-1.webp?v=0101a" width="1200" height="900" alt="받은 파일 DspUpdater.exe 열기"></li>
+<li><img src="install-2.webp?v=0101a" width="1200" height="900" alt="Windows의 PC 보호 창, 추가 정보 선택"></li>
+<li><img src="install-3.webp?v=0101a" width="1200" height="900" alt="앱 이름 DspUpdater.exe 확인, 실행 선택"></li>
+<li><img src="install-4.webp?v=0101a" width="1200" height="900" alt="첫 실행 시 펌웨어 폴더 선택"></li>
 </ol>
 <h2 id="update">업데이트</h2>
 <ol class="five">
-<li><img src="step-1.webp?v=1225a" width="1200" height="900" loading="lazy" alt="1. 장치 전원 끄고 RS232 케이블(4핀 Molex) 연결"></li>
-<li><img src="step-2.webp?v=1225a" width="1200" height="900" loading="lazy" alt="2. 장치 전원 켜기"></li>
-<li><img src="step-3.webp?v=1225a" width="1200" height="900" loading="lazy" alt="3. 펌웨어 .out 파일 선택"></li>
-<li><img src="step-4.webp?v=1225a" width="1200" height="900" loading="lazy" alt="4. 업데이트 시작 (F5)"></li>
-<li><img src="step-5.webp?v=1225a" width="1200" height="900" loading="lazy" alt="5. 완료 후 케이블 빼고 전원 다시 켜기"></li>
+<li><img src="step-1.webp?v=0101a" width="1200" height="900" loading="lazy" alt="1. 장치 전원 끄고 RS232 케이블(4핀 Molex) 연결"></li>
+<li><img src="step-2.webp?v=0101a" width="1200" height="900" loading="lazy" alt="2. 장치 전원 켜기"></li>
+<li><img src="step-3.webp?v=0101a" width="1200" height="900" loading="lazy" alt="3. 펌웨어 .out 파일 선택"></li>
+<li><img src="step-4.webp?v=0101a" width="1200" height="900" loading="lazy" alt="4. 업데이트 시작 (F5)"></li>
+<li><img src="step-5.webp?v=0101a" width="1200" height="900" loading="lazy" alt="5. 완료 후 케이블 빼고 전원 다시 켜기"></li>
 </ol>
 <h2 id="batch">연속 작업</h2>
 <ol class="four">
-<li><img src="chain-1.webp?v=1225a" width="1200" height="900" loading="lazy" alt="1. 연속 작업 선택 후 시작"></li>
-<li><img src="chain-2.webp?v=1225a" width="1200" height="900" loading="lazy" alt="2. 다음 AGV 전원 끄고 케이블 연결"></li>
-<li><img src="chain-3.webp?v=1225a" width="1200" height="900" loading="lazy" alt="3. 전원 켜면 자동 시작"></li>
-<li><img src="chain-4.webp?v=1225a" width="1200" height="900" loading="lazy" alt="4. 종료는 Esc"></li>
+<li><img src="chain-1.webp?v=0101a" width="1200" height="900" loading="lazy" alt="1. 연속 작업 선택 후 시작"></li>
+<li><img src="chain-2.webp?v=0101a" width="1200" height="900" loading="lazy" alt="2. 다음 AGV 전원 끄고 케이블 연결"></li>
+<li><img src="chain-3.webp?v=0101a" width="1200" height="900" loading="lazy" alt="3. 전원 켜면 자동 시작, 다음 장치 대기 화면"></li>
+<li><img src="chain-4.webp?v=0101a" width="1200" height="900" loading="lazy" alt="4. 종료는 Esc"></li>
 </ol>
-<h2 id="parameters">파라미터 변경</h2>
+<h2 id="parameters">파라미터 수동 변경</h2>
 <ol class="three">
-<li><img src="par-1.webp?v=1225a" width="1200" height="900" loading="lazy" alt="1. 연결: 전원 끄고 케이블 연결 후 켜기"></li>
-<li><img src="par-2.webp?v=1225a" width="1200" height="900" loading="lazy" alt="2. 설정: 파라미터 창(Ctrl+E)에서 값 입력 후 장치에 저장"></li>
-<li><img src="par-3.webp?v=1225a" width="1200" height="900" loading="lazy" alt="3. 완료: 케이블 빼고 전원 다시 켜기"></li>
+<li><img src="par-1.webp?v=0101a" width="1200" height="900" loading="lazy" alt="1. 연결: 전원 끄고 케이블 연결 후 켜기"></li>
+<li><img src="par-2.webp?v=0101a" width="1200" height="900" loading="lazy" alt="2. 설정: 수동 변경(Ctrl+E)에서 값 입력 후 장치에 저장"></li>
+<li><img src="par-3.webp?v=0101a" width="1200" height="900" loading="lazy" alt="3. 완료: 케이블 빼고 전원 다시 켜기"></li>
 </ol>
-<h2 id="auto-parameters">업데이트 후 파라미터 적용</h2>
+<h2 id="auto-parameters">파라미터 자동 적용</h2>
 <ol class="three">
-<li><img src="pre-1.webp?v=1225a" width="1200" height="900" loading="lazy" alt="1. 적용할 값 정하기"></li>
-<li><img src="pre-2.webp?v=1225a" width="1200" height="900" loading="lazy" alt="2. 바꿀 값만 입력 후 저장, 빈 칸은 장치 값 유지, AGV ID 제외"></li>
-<li><img src="pre-3.webp?v=1225a" width="1200" height="900" loading="lazy" alt="3. 업데이트 후 파라미터 적용 선택 후 시작, 업데이트마다 자동 저장"></li>
+<li><img src="pre-1.webp?v=0101a" width="1200" height="900" loading="lazy" alt="1. 업데이트시 자동 적용 아래 적용할 값 설정"></li>
+<li><img src="pre-2.webp?v=0101a" width="1200" height="900" loading="lazy" alt="2. 대상 TYPE과 바꿀 값만 입력 후 저장, 빈 칸은 장치 값 유지, 다른 TYPE은 펌웨어만 업데이트"></li>
+<li><img src="pre-3.webp?v=0101a" width="1200" height="900" loading="lazy" alt="3. 업데이트시 자동 적용 선택 후 시작"></li>
 </ol>
 <h2 id="more">업데이트 기록</h2>
-<ol class="pair">
-<li><img src="log-1.webp?v=1225a" width="1200" height="900" loading="lazy" alt="기존: 업데이트한 AGV의 TYPE, ID를 종이에 수기 기록"></li>
-<li><img src="log-2.webp?v=1225a" width="1200" height="900" loading="lazy" alt="지금: 결과 표 (Ctrl+T), 같은 AGV의 TYPE, ID, 펌웨어, 시각, 결과 자동 기록"></li>
+<ol class="three pair">
+<li><img src="log-1.webp?v=0101a" width="1200" height="900" loading="lazy" alt="기존: 업데이트한 AGV의 TYPE, ID를 종이에 수기 기록"></li>
+<li><img src="log-2.webp?v=0101a" width="1200" height="900" loading="lazy" alt="지금: 결과 표 (Ctrl+T), 같은 AGV의 TYPE, ID, 펌웨어, 시각, 결과 자동 기록"></li>
+<li><img src="log-3.webp?v=0101a" width="1200" height="900" loading="lazy" alt="작업 완료 리스트: 선택한 파일로 완료한 AGV와 남은 AGV 확인"></li>
 </ol>
 <p class="new"><img src="icon.svg" alt="" width="44" height="44">신규 버전 업데이트 자동 적용 지원</p>
 <h2 id="compare">방식 비교</h2>
@@ -105,7 +106,7 @@ small{display:block;margin-top:20px;font-size:14px;opacity:.75}
 <tr><th scope="row">지원 칩</th><td>F2808</td><td>F2808, F281x</td><td>F28x 전 계열</td></tr>
 <tr><th scope="row">용도</th><td><b>현장 업데이트, 파라미터 변경</b></td><td><b>과거 방식</b></td><td><b>개발, 디버깅, 보드 복구</b></td></tr>
 </tbody></table>
-<small>v0.13.0 기준, 예시 그림 (실제 장치 모양, 단자 위치와 다를 수 있음)<br>SDS 200i 사양: <a href="https://www.tms320f28x.co.kr/data/goods/swgoods/5026/SDS200i_Manual_V101.pdf">제품 매뉴얼</a>, 시간과 가격: 현장 사례</small>
+<small>v0.15.0 기준, 예시 그림 (실제 장치 모양, 단자 위치와 다를 수 있음)<br>SDS 200i 사양: <a href="https://www.tms320f28x.co.kr/data/goods/swgoods/5026/SDS200i_Manual_V101.pdf">제품 매뉴얼</a>, 시간과 가격: 현장 사례</small>
 </main>
 <script>{const v=document.getElementById('v');if(!matchMedia('(prefers-reduced-motion:reduce)').matches)v.play().catch(()=>{})}</script>
 </body></html>
